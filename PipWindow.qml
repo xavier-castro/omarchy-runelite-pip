@@ -54,7 +54,10 @@ PanelWindow {
     : (screen ? Model.handleCorner(rect, screen.width, screen.height) : { right: false, bottom: false })
   readonly property string appId: client ? String(client.class || client.initialClass || "") : ""
   readonly property string title: client && client.title ? String(client.title) : fallbackTitle
-  readonly property var desktopEntry: appId ? (DesktopEntries.byId(appId) || DesktopEntries.heuristicLookup(appId)) : null
+  // RuneLite's window class has no desktop entry of its own, so fall back to the
+  // usual launchers (RuneLite package, Bolt flatpak) for an icon.
+  readonly property var desktopEntry: DesktopEntries.byId("runelite") || DesktopEntries.byId("net.runelite.RuneLite")
+    || DesktopEntries.byId("com.adamcake.Bolt") || (appId ? DesktopEntries.heuristicLookup(appId) : null)
   readonly property string iconSource: desktopEntry && desktopEntry.icon ? Quickshell.iconPath(desktopEntry.icon, true) : ""
   readonly property int border: Math.max(1, Style.normalBorderWidth)
 
@@ -63,7 +66,7 @@ PanelWindow {
   anchors { top: true; left: true; right: true; bottom: true }
   mask: Region { item: card }
   exclusionMode: ExclusionMode.Ignore
-  WlrLayershell.namespace: "game-pip"
+  WlrLayershell.namespace: "runelite-pip"
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 

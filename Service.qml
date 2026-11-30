@@ -5,9 +5,9 @@ import Quickshell.Io
 import qs.Commons as Commons
 import "Model.js" as Model
 
-// Shows a live picture-in-picture of the running Steam game while its
+// Shows a live picture-in-picture of your RuneLite client while its
 // workspace is out of sight. Nothing to configure: it mounts with the shell,
-// stays unmapped without a game, and only captures while the PiP is on screen.
+// stays unmapped without RuneLite, and only captures while the PiP is on screen.
 Item {
   id: root
 
@@ -32,30 +32,11 @@ Item {
     return list
   }
 
-  // pid -> whether Steam launched it, read once per process from its
-  // environment (class and contentType miss games like native CS2).
-  property var steamPids: ({})
-  property var pidsToRead: []
-
-  onHyprClientsChanged: {
-    var kept = Model.prune(steamPids, hyprClients)
-    if (kept !== steamPids) steamPids = kept
-    var next = Model.pidsToCheck(hyprClients, kept)
-    if (JSON.stringify(next) !== JSON.stringify(pidsToRead)) pidsToRead = next
-  }
-
-  function recordPid(pid, environ) {
-    var next = Object.assign({}, steamPids)
-    next[pid] = Model.steamLaunched(environ)
-    steamPids = next
-    pidsToRead = Model.pidsToCheck(hyprClients, next)
-  }
-
   // Where the user left the PiP, as fractions of the screen; null means the
   // bottom-right default. Read once at start and written when a gesture ends.
   property var placement: null
   readonly property string statePath: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state")
-    + "/omarchy-game-pip/state.json"
+    + "/omarchy-runelite-pip/state.json"
 
   FileView {
     id: store
@@ -65,7 +46,7 @@ Item {
     onLoadFailed: root.placement = null
   }
 
-  readonly property var game: Model.pickGame(hyprClients, steamPids)
+  readonly property var game: Model.pickGame(hyprClients)
   readonly property bool wanted: Model.shouldShow(game, hyprMonitors)
 
   // The window keeps the last game while it fades out, after `game` is gone.
@@ -103,19 +84,6 @@ Item {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  // /proc/<pid>/environ is NUL-separated; the pid comes from Model.validPid via
-  // pidsToCheck, so it is a plain positive integer in a fixed path.
-  Instantiator {
-    model: root.pidsToRead
-
-    FileView {
-      required property int modelData
-      path: "/proc/" + modelData + "/environ"
-      onLoaded: root.recordPid(modelData, text())
-      onLoadFailed: root.recordPid(modelData, "")
-    }
-  }
-
   PipWindow {
     screen: root.screenForPip
     shown: root.wanted && root.screenForPip !== null
@@ -143,8 +111,9 @@ Item {
     }
   }
 
-  // A window can set its content type to "game" after it opened, and Hyprland
-  // sends no event for that, so look again every few seconds.
+  // RuneLite retitles its frame ("RuneLite" -> "RuneLite - <name>") on login,
+  // and a title change alone does not always refresh the cached clients, so
+  // look again every few seconds.
   Timer {
     interval: 3000
     running: true

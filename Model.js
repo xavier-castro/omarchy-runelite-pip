@@ -1,10 +1,16 @@
 .pragma library
 
-// Pure helpers for the Game PiP service. They take the plain objects Hyprland
+// Pure helpers for the RuneLite PiP service. They take the plain objects Hyprland
 // reports (`hyprctl clients -j` / `monitors -j`) so they can be tested without
 // a compositor.
 
-var STEAM_CLASS = /^steam_app_\d+$/
+// RuneLite is a Java (AWT) app under XWayland, so every window it opens carries
+// the main class as its WM_CLASS. Older or repackaged builds may report a plain
+// "RuneLite" class instead.
+var RUNELITE_CLASS = /^(net-runelite-client-RuneLite|RuneLite|runelite)$/
+// The game frame is titled "RuneLite" or "RuneLite - <character>"; dialogs,
+// pop-outs and the splash screen share the class but not this title.
+var RUNELITE_TITLE = /^RuneLite( - .+)?$/
 var ADDRESS = /^(0x)?[0-9a-fA-F]+$/
 var WIDTH_FRACTION = 0.22
 var MAX_HEIGHT_FRACTION = 0.4
@@ -16,71 +22,19 @@ function windowClass(client) {
   return String((client && (client.class || client.initialClass)) || "")
 }
 
-// The Steam client's own windows, which are not games.
-function isSteamClient(client) {
-  var cls = windowClass(client)
-  return cls === "steam" || cls === "steamwebhelper"
+// A mapped RuneLite game frame.
+function isGame(client) {
+  if (!client || client.mapped === false) return false
+  return RUNELITE_CLASS.test(windowClass(client)) && RUNELITE_TITLE.test(String(client.title || ""))
 }
 
-// A usable process id: a positive integer, else 0. It names a /proc path, so
-// nothing else gets through.
-function validPid(pid) {
-  return typeof pid === "number" && isFinite(pid) && pid > 0 && Math.floor(pid) === pid ? pid : 0
-}
-
-// Steam sets SteamAppId/SteamGameId on every game it launches, native or
-// Proton, so a window can be a game while its class says "cs2".
-// `environ` is the NUL-separated text of /proc/<pid>/environ.
-function steamLaunched(environ) {
-  var entries = String(environ || "").split("\0")
-  for (var i = 0; i < entries.length; i++) {
-    if (/^Steam(App|Game)Id=0*[1-9]\d*$/.test(entries[i])) return true
-  }
-  return false
-}
-
-// `steamPids` maps a pid to whether its environment says Steam launched it.
-function isGame(client, steamPids) {
-  if (!client || client.mapped === false || isSteamClient(client)) return false
-  if (STEAM_CLASS.test(windowClass(client)) || client.contentType === "game") return true
-  var pid = validPid(client.pid)
-  return pid > 0 && !!steamPids && steamPids[pid] === true
-}
-
-// Pids whose environment has not been read yet, each once.
-function pidsToCheck(clients, steamPids) {
-  var pids = []
-  var list = clients || []
-  for (var i = 0; i < list.length; i++) {
-    var pid = validPid(list[i] && list[i].pid)
-    if (pid === 0 || list[i].mapped === false || isSteamClient(list[i])) continue
-    if ((steamPids && pid in steamPids) || pids.indexOf(pid) !== -1) continue
-    pids.push(pid)
-  }
-  return pids
-}
-
-// The cache without pids that no window has any more; the same object when
-// nothing was dropped, so callers can tell.
-function prune(steamPids, clients) {
-  var alive = {}
-  var list = clients || []
-  for (var i = 0; i < list.length; i++) alive[validPid(list[i] && list[i].pid)] = true
-  var kept = {}
-  var dropped = false
-  for (var key in steamPids) {
-    if (alive[key]) kept[key] = steamPids[key]
-    else dropped = true
-  }
-  return dropped ? kept : steamPids
-}
-
-// The most recently focused game: Hyprland numbers focus history from 0.
-function pickGame(clients, steamPids) {
+// The most recently focused RuneLite client: Hyprland numbers focus history
+// from 0. With several clients open, the one you last played wins.
+function pickGame(clients) {
   var best = null
   var list = clients || []
   for (var i = 0; i < list.length; i++) {
-    if (!isGame(list[i], steamPids)) continue
+    if (!isGame(list[i])) continue
     if (!best || list[i].focusHistoryID < best.focusHistoryID) best = list[i]
   }
   return best

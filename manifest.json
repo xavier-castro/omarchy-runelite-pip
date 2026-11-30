@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "ricardofelixb.game-pip",
-  "name": "Game PiP",
+  "id": "xavier-castro.runelite-pip",
+  "name": "RuneLite PiP",
   "version": "0.1.0",
-  "author": "Ricardo Felix",
+  "author": "Xavier Castro",
   "license": "MIT",
-  "description": "A small live picture-in-picture of your running Steam game while you are on another workspace. Drag or scroll to move and resize it; click it to jump back to the game.",
+  "description": "A small live picture-in-picture of your RuneLite client while you are on another workspace. Drag or scroll to move and resize it; click it to jump back to the game. Forked from ricardofelixb.game-pip.",
   "kinds": [
     "service"
   ],

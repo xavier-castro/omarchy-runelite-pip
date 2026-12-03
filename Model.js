@@ -12,9 +12,15 @@ var RUNELITE_CLASS = /^(net-runelite-client-RuneLite|RuneLite|runelite)$/
 // pop-outs and the splash screen share the class but not this title.
 var RUNELITE_TITLE = /^RuneLite( - .+)?$/
 var ADDRESS = /^(0x)?[0-9a-fA-F]+$/
-var WIDTH_FRACTION = 0.22
+// The PiP lives on the laptop panel, which is small in logical pixels (a
+// 3024x1964 MacBook panel at 2x scale is only 1512x982), so it starts at
+// about a third of the width to stay readable there.
+var WIDTH_FRACTION = 0.3
 var MAX_HEIGHT_FRACTION = 0.4
-var MIN_WIDTH_FRACTION = 0.12
+var MIN_WIDTH_FRACTION = 0.15
+// Built-in laptop panels: eDP (most laptops, Apple Silicon under Asahi),
+// LVDS (older laptops) and DSI (tablets, handhelds).
+var INTERNAL_MONITOR = /^(eDP|LVDS|DSI)(-|$)/
 var MAX_WIDTH_FRACTION = 0.6
 var WHEEL_STEP = 1.1 // width factor per wheel notch (120 units)
 
@@ -54,11 +60,26 @@ function isOnScreen(game, monitors) {
   return false
 }
 
+function isInternal(name) {
+  return INTERNAL_MONITOR.test(String(name || ""))
+}
+
+// The PiP only ever goes on the laptop's own panel, never an external monitor,
+// whichever one has focus. "" when no built-in panel is connected (lid shut,
+// or a desktop), and then there is no PiP.
+function pipMonitorName(monitors) {
+  var list = monitors || []
+  for (var i = 0; i < list.length; i++) {
+    if (list[i] && list[i].disabled !== true && isInternal(list[i].name)) return String(list[i].name)
+  }
+  return ""
+}
+
 function shouldShow(game, monitors) {
   return !!game && !isOnScreen(game, monitors)
 }
 
-// 22% of the screen width, in the game's aspect (16:9 until known), and never
+// 30% of the screen width, in the game's aspect (16:9 until known), and never
 // taller than 40% of the screen.
 function pipSize(screenWidth, screenHeight, gameSize) {
   var aspect = aspectOf(gameSize)
@@ -80,7 +101,7 @@ function clamp(value, low, high) {
   return Math.min(high, Math.max(low, value))
 }
 
-// Between 12% and 60% of the screen width, and never taller than the screen.
+// Between 15% and 60% of the screen width, and never taller than the screen.
 function clampWidth(width, screenWidth, screenHeight, aspect) {
   var max = Math.floor(Math.min(screenWidth * MAX_WIDTH_FRACTION, screenHeight * aspect))
   var min = Math.min(screenWidth * MIN_WIDTH_FRACTION, max)

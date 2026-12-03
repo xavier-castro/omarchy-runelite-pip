@@ -83,18 +83,32 @@ test('a game on a special workspace is hidden while that special workspace is sh
   assert.equal(Model.shouldShow(game, [monitor(1, 0)]), true);
 });
 
+test('the PiP monitor is always the built-in laptop panel, never an external one', () => {
+  const mons = [{ name: 'DP-1', focused: true }, { name: 'eDP-1', focused: false }];
+  assert.equal(Model.pipMonitorName(mons), 'eDP-1');
+  assert.equal(Model.pipMonitorName([{ name: 'HDMI-A-1' }, { name: 'LVDS-1' }]), 'LVDS-1');
+  assert.equal(Model.pipMonitorName([{ name: 'DSI-1' }]), 'DSI-1');
+});
+
+test('no laptop panel (lid shut or desktop) means no PiP monitor', () => {
+  assert.equal(Model.pipMonitorName([{ name: 'DP-1', focused: true }, { name: 'HDMI-A-1' }]), '');
+  assert.equal(Model.pipMonitorName([{ name: 'eDP-1', disabled: true }, { name: 'DP-1' }]), '');
+  assert.equal(Model.pipMonitorName([]), '');
+  assert.equal(Model.pipMonitorName(null), '');
+});
+
 test('no game means nothing is shown', () => {
   assert.equal(Model.shouldShow(null, [monitor(1)]), false);
 });
 
-test('pipSize is 22% of the screen width with the game aspect', () => {
+test('pipSize is 30% of the screen width with the game aspect', () => {
   const size = Model.pipSize(2560, 1440, [1920, 1080]);
-  assert.equal(size.width, Math.round(2560 * 0.22));
+  assert.equal(size.width, Math.round(2560 * 0.3));
   assert.equal(size.height, Math.round(size.width * 1080 / 1920));
 });
 
 test('pipSize falls back to 16:9 and caps very tall games', () => {
-  assert.equal(Model.pipSize(1000, 1000, null).height, Math.round(220 * 9 / 16));
+  assert.equal(Model.pipSize(1000, 1000, null).height, Math.round(300 * 9 / 16));
   assert.ok(Model.pipSize(1000, 1000, [100, 1000]).height <= 400);
 });
 
@@ -119,8 +133,8 @@ test('moveRect follows the pointer and keeps the whole PiP on screen', () => {
   assert.equal(back.y, 0);
 });
 
-test('clampWidth holds the width between 12% and 60% of the screen', () => {
-  assert.equal(Model.clampWidth(10, SW, SH, 16 / 9), Math.round(SW * 0.12));
+test('clampWidth holds the width between 15% and 60% of the screen', () => {
+  assert.equal(Model.clampWidth(10, SW, SH, 16 / 9), Math.round(SW * 0.15));
   assert.equal(Model.clampWidth(SW, SW, SH, 16 / 9), Math.round(SW * 0.6));
   assert.equal(Model.clampWidth(800, SW, SH, 16 / 9), 800);
 });
@@ -154,7 +168,7 @@ test('resizeRect keeps the aspect ratio and the corner opposite the handle fixed
 test('resizeRect clamps the size and stays on screen', () => {
   const rect = { x: 1400, y: 700, width: 400, height: 225 };
   assert.equal(Model.resizeRect(rect, 5000, false, false, SW, SH, 16 / 9).width, Math.round(SW * 0.6));
-  assert.equal(Model.resizeRect(rect, 1, false, false, SW, SH, 16 / 9).width, Math.round(SW * 0.12));
+  assert.equal(Model.resizeRect(rect, 1, false, false, SW, SH, 16 / 9).width, Math.round(SW * 0.15));
   const edge = { x: SW - 400, y: SH - 225, width: 400, height: 225 };
   assert.ok(inside(Model.resizeRect(edge, 700, true, true, SW, SH, 16 / 9)));
 });
@@ -201,7 +215,7 @@ test('a stored placement scales with the screen and stays on screen', () => {
 test('parseState reads good state and clamps out-of-range numbers', () => {
   assert.deepEqual({ ...Model.parseState('{"x":0.5,"y":0.25,"width":0.3}') }, { x: 0.5, y: 0.25, width: 0.3 });
   assert.deepEqual({ ...Model.parseState('{"x":-2,"y":9,"width":5}') }, { x: 0, y: 1, width: 0.6 });
-  assert.deepEqual({ ...Model.parseState('{"x":0,"y":0,"width":0.01}') }, { x: 0, y: 0, width: 0.12 });
+  assert.deepEqual({ ...Model.parseState('{"x":0,"y":0,"width":0.01}') }, { x: 0, y: 0, width: 0.15 });
 });
 
 test('bad stored state falls back to the default (null)', () => {

@@ -58,13 +58,16 @@ Item {
     lastToplevel = toplevelFor(game.address)
   }
 
+  // Always the laptop's built-in panel, never the focused (external) monitor.
+  // Null when the laptop panel isn't connected, which hides the PiP.
+  readonly property string pipMonitor: Model.pipMonitorName(hyprMonitors)
   readonly property var screenForPip: {
-    var name = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""
+    if (!pipMonitor) return null
     var screens = Quickshell.screens || []
     for (var i = 0; i < screens.length; i++) {
-      if (screens[i].name === name) return screens[i]
+      if (screens[i].name === pipMonitor) return screens[i]
     }
-    return screens.length > 0 ? screens[0] : null
+    return null
   }
 
   readonly property var refreshEvents: [

@@ -25,9 +25,13 @@ BarWidget {
   readonly property var route: Status.summarizeRoute(snapshot && snapshot.herbs, herbPatches, now)
   readonly property bool snapshotVitalsFresh: !liveVitalsPort && Status.vitalsAreFresh(snapshot, now)
   readonly property var currentVitals: liveVitalsPort ? liveVitals : (snapshotVitalsFresh ? snapshot : null)
-  readonly property string vitals: strings.t("status.vitals")
-    .arg(points(currentVitals && currentVitals.hp)).arg(points(currentVitals && currentVitals.prayer))
-  readonly property string summary: strings.t("status.summary").arg(herbSummary()).arg(vitals)
+  readonly property string vitals: formatVitals(strings.t("status.hp"), strings.t("status.prayer"))
+  readonly property string summary: strings.t("status.summary").replace("%1", herbSummary(strings.t("status.herbs"))).replace("%2", vitals)
+  readonly property var vitalColors: ({
+    green: "#00E200",
+    yellow: Commons.Color.warning,
+    red: Commons.Color.urgent
+  })
 
   onSnapshotPathChanged: snapshot = null
   onLiveVitalsPortChanged: {
@@ -66,15 +70,20 @@ BarWidget {
       .arg(I18n.formatNumber(value.maximum)) : strings.t("status.unavailable")
   }
 
+  function formatVitals(hpLabel, prayerLabel) {
+    return strings.t("status.vitals").replace("%1", hpLabel).replace("%2", points(currentVitals && currentVitals.hp))
+      .replace("%3", prayerLabel).replace("%4", points(currentVitals && currentVitals.prayer))
+  }
+
   function minutes(eta) {
     return I18n.formatNumber(Math.ceil(eta / 60000))
   }
 
-  function herbSummary() {
-    if (!herbPatches.length || !snapshot) return strings.t("status.herbsUnavailable")
-    if (route.needsCheck) return strings.t("status.herbsCheck")
-    if (route.eta > 0) return strings.t("status.herbsGrowing").arg(minutes(route.eta))
-    return strings.t("status.herbsReady")
+  function herbSummary(label) {
+    if (!herbPatches.length || !snapshot) return strings.t("status.herbsUnavailable").replace("%1", label)
+    if (route.needsCheck) return strings.t("status.herbsCheck").replace("%1", label)
+    if (route.eta > 0) return strings.t("status.herbsGrowing").replace("%1", label).replace("%2", minutes(route.eta))
+    return strings.t("status.herbsReady").replace("%1", label)
   }
 
   function patchStatus(patch) {
@@ -132,10 +141,38 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.bar && root.bar.vertical ? "󰔛" : root.summary
+    text: button.vertical ? "󰔛" : ""
+    labelVisible: button.vertical
+    hasVisualContent: true
+    fixedWidth: button.vertical ? -1 : barReading.implicitWidth + 2 * button.scaledHorizontalMargin
     tooltipText: root.summary
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton) root.popupOpen = !root.popupOpen
+    }
+
+    Row {
+      id: barReading
+      visible: !button.vertical
+      anchors.centerIn: parent
+      spacing: Style.space(5)
+      scale: button.pressScale
+
+      StatusIndicator {
+        id: herbReading
+        pill: true
+        text: root.herbSummary("󰹦")
+        foreground: button.foreground
+        labelFont.family: button.fontFamily
+        labelFont.pixelSize: button.fontSize
+      }
+
+      VitalsLine {
+        pills: true
+        hpLabel: "󰋑"
+        prayerLabel: "󰕹"
+        foreground: button.foreground
+        labelFont: herbReading.labelFont
+      }
     }
   }
 
@@ -153,9 +190,13 @@ BarWidget {
       width: parent.width
       spacing: Style.space(8)
 
-      DetailText {
-        text: root.vitals
-        font.bold: true
+      VitalsLine {
+        hpLabel: strings.t("status.hp")
+        prayerLabel: strings.t("status.prayer")
+        foreground: Commons.Color.popups.text
+        labelFont.family: Style.font.family
+        labelFont.pixelSize: Style.font.body
+        labelFont.bold: true
       }
 
       DetailText {
@@ -182,6 +223,62 @@ BarWidget {
           text: strings.t("status.patchRow").arg(modelData.name).arg(root.patchStatus(modelData))
         }
       }
+    }
+  }
+
+  component VitalsLine: Row {
+    id: line
+    required property string hpLabel
+    required property string prayerLabel
+    required property color foreground
+    property bool pills: false
+    property font labelFont
+    spacing: pills ? Style.space(5) : 0
+
+    StatusIndicator {
+      pill: line.pills
+      text: line.hpLabel + " " + root.points(root.currentVitals?.hp)
+      foreground: root.vitalColors[Status.healthTone(root.currentVitals?.hp)] ?? line.foreground
+      labelFont: line.labelFont
+    }
+
+    StatusIndicator {
+      visible: !line.pills
+      text: " · "
+      foreground: line.foreground
+      labelFont: line.labelFont
+    }
+
+    StatusIndicator {
+      pill: line.pills
+      text: line.prayerLabel + " " + root.points(root.currentVitals?.prayer)
+      foreground: root.vitalColors[Status.prayerTone(root.currentVitals?.prayer)] ?? line.foreground
+      labelFont: line.labelFont
+    }
+  }
+
+  component StatusIndicator: Rectangle {
+    id: indicator
+    required property string text
+    required property color foreground
+    property font labelFont
+    property bool pill: false
+
+    implicitWidth: Math.ceil(reading.implicitWidth) + (pill ? 2 * Style.space(7) : 0)
+    implicitHeight: Math.ceil(reading.implicitHeight) + (pill ? Style.space(4) : 0)
+    radius: pill ? height / 2 : 0
+    color: pill ? Util.alpha(foreground, 0.13) : "transparent"
+    border.width: pill ? 1 : 0
+    border.color: Util.alpha(foreground, 0.42)
+
+    Text {
+      id: reading
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: indicator.text
+      color: indicator.foreground
+      font: indicator.labelFont
+      renderType: Text.NativeRendering
     }
   }
 

@@ -38,6 +38,17 @@ function readPoints(current, maximum) {
   return { current: current, maximum: maximum }
 }
 
+function healthTone(points) {
+  if (!points) return ""
+  if (points.current >= 50) return "green"
+  if (points.current >= 28) return "yellow"
+  return "red"
+}
+
+function prayerTone(points) {
+  return points && points.current < 13 ? "yellow" : ""
+}
+
 function parseLiveVitals(text, now) {
   var data = readObject(text, 8192)
   if (!data || data.ok !== true || data.loggedIn !== true || !Number.isSafeInteger(data.tickTs)) return null

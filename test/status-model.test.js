@@ -102,3 +102,19 @@ test('the live endpoint accepts only a numeric TCP port and is off by default', 
     assert.equal(status.normalizeSettings({ liveVitalsPort: port }).liveVitalsPort, 0);
   }
 });
+
+test('HP color changes exactly at 50 and 28 current points', () => {
+  assert.equal(status.healthTone({ current: 50, maximum: 99 }), 'green');
+  assert.equal(status.healthTone({ current: 49, maximum: 99 }), 'yellow');
+  assert.equal(status.healthTone({ current: 28, maximum: 28 }), 'yellow');
+  assert.equal(status.healthTone({ current: 27, maximum: 28 }), 'red');
+  assert.equal(status.healthTone({ current: 0, maximum: 28 }), 'red');
+  assert.equal(status.healthTone(null), '');
+});
+
+test('Prayer warns below 13 current points, including zero', () => {
+  assert.equal(status.prayerTone({ current: 13 }), '');
+  assert.equal(status.prayerTone({ current: 12 }), 'yellow');
+  assert.equal(status.prayerTone({ current: 0 }), 'yellow');
+  assert.equal(status.prayerTone(null), '');
+});

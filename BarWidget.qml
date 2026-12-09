@@ -55,11 +55,20 @@ BarWidget {
   }
 
   function clearVitalsRequest() {
+    vitalsTimeout.stop()
     var request = vitalsRequest
     if (!request) return
     vitalsRequest = null
     request.onreadystatechange = null
     request.abort()
+  }
+
+  function refreshStatus() {
+    now = Date.now()
+    if (snapshotPath) snapshotFile.reload()
+    clearVitalsRequest()
+    if (liveVitalsPort > 0) fetchLiveVitals()
+    Hyprland.refreshToplevels()
   }
 
   function fetchLiveVitals() {
@@ -160,9 +169,10 @@ BarWidget {
     labelVisible: button.vertical
     hasVisualContent: true
     fixedWidth: button.vertical ? -1 : barReading.implicitWidth + 2 * button.scaledHorizontalMargin
-    tooltipText: root.summary
+    tooltipText: strings.t("status.tooltip").replace("%1", root.summary)
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton) root.popupOpen = !root.popupOpen
+      else if (mouseButton === Qt.RightButton) root.refreshStatus()
     }
 
     Row {

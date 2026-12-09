@@ -31,6 +31,8 @@ Click the widget to see each herb patch and all four birdhouse locations. Both b
 
 ### Live Hitpoints and Prayer
 
+Right-click the status widget to reload the latest herb and birdhouse snapshot and immediately fetch live HP and Prayer when configured. This reads the latest available export; it does not force RuneLite to create a new snapshot.
+
 Install **Custom Stat Layout** from RuneLite's Plugin Hub. Use the port shown in its sidebar, usually 5030.
 
 ```bash

@@ -1,6 +1,7 @@
 {
   "pip.untitled": "RuneLite",
   "status.summary": "%1 · %2",
+  "status.tooltip": "%1\nRight-click to refresh",
   "status.vitals": "%1 %2 · %3 %4",
   "status.hp": "HP",
   "status.prayer": "Prayer",

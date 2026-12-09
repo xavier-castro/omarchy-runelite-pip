@@ -34,6 +34,21 @@ function normalizeSettings(settings) {
   }
 }
 
+function resolveSettings(settings, saved) {
+  settings = settings || {}
+  saved = saved || {}
+  var merged = {}
+  ;["snapshotPath", "liveVitalsPort", "herbPatches"].forEach(function (key) {
+    merged[key] = Object.prototype.hasOwnProperty.call(settings, key) ? settings[key] : saved[key]
+  })
+  return normalizeSettings(merged)
+}
+
+function parseSavedSettings(text) {
+  var data = readObject(text, 16384)
+  return data && data.schemaVersion === 1 ? normalizeSettings(data.settings) : null
+}
+
 function timestamp(value) {
   if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value)) return null
   var time = Date.parse(value)

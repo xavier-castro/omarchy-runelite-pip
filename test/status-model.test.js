@@ -164,3 +164,31 @@ test('missing, empty, unseeded and invalid birdhouses prevent a ready highlight'
   }
   assert.equal(status.summarizeRoute(snapshot([]).birdhouses, status.BIRDHOUSE_SPACES, now).needsCheck, true);
 });
+
+test('saved settings restore the full configuration after bar settings disappear', () => {
+  const original = { snapshotPath: '/home/player/snapshot.json', liveVitalsPort: 5030,
+    herbPatches: ['Ardougne herb', 'Catherby herb'] };
+  const saved = status.parseSavedSettings(JSON.stringify({ schemaVersion: 1, settings: original }));
+  assert.deepEqual(JSON.parse(JSON.stringify(status.resolveSettings({}, saved))), original);
+  assert.equal(status.resolveSettings({ liveVitalsPort: 5040 }, saved).snapshotPath, original.snapshotPath);
+  assert.equal(status.resolveSettings({ liveVitalsPort: 5040 }, saved).liveVitalsPort, 5040);
+});
+
+test('explicit empty settings and disabled live vitals override the saved configuration', () => {
+  const saved = { snapshotPath: '/home/player/snapshot.json', liveVitalsPort: 5030, herbPatches: ['A'] };
+  const resolved = status.resolveSettings({ snapshotPath: '', liveVitalsPort: 0, herbPatches: [] }, saved);
+  assert.equal(resolved.snapshotPath, '');
+  assert.equal(resolved.liveVitalsPort, 0);
+  assert.equal(resolved.herbPatches.length, 0);
+});
+
+test('invalid saved settings cannot bypass validation', () => {
+  for (const text of ['{', '{}', '{"schemaVersion":2}', 'x'.repeat(16385)]) {
+    assert.equal(status.parseSavedSettings(text), null);
+  }
+  const saved = status.parseSavedSettings(JSON.stringify({ schemaVersion: 1,
+    settings: { snapshotPath: 'https://example.com/data.json', liveVitalsPort: 70000, herbPatches: [42] } }));
+  assert.equal(saved.snapshotPath, '');
+  assert.equal(saved.liveVitalsPort, 0);
+  assert.equal(saved.herbPatches.length, 0);
+});

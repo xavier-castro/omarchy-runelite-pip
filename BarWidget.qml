@@ -20,7 +20,15 @@ BarWidget {
   property var vitalsRequest: null
   property double now: Date.now()
 
-  readonly property var statusSettings: Status.normalizeSettings(settings)
+  property var savedSettings: null
+  property bool settingsLoaded: false
+  readonly property string settingsPath: moduleName === "xavier-castro.runelite-pip"
+    ? (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state")
+      + "/omarchy-runelite-pip/settings.json" : ""
+  readonly property var statusSettings: Status.resolveSettings(settings, savedSettings)
+  onStatusSettingsChanged: {
+    if (settingsLoaded) saveSettings.restart()
+  }
   readonly property string snapshotPath: statusSettings?.snapshotPath ?? ""
   readonly property int liveVitalsPort: statusSettings?.liveVitalsPort ?? 0
   readonly property var herbPatches: statusSettings?.herbPatches ?? []
@@ -116,6 +124,33 @@ BarWidget {
   }
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  FileView {
+    id: settingsStore
+    path: root.settingsPath
+    printErrors: false
+    blockLoading: true
+    atomicWrites: true
+  }
+
+  Component.onCompleted: {
+    if (!settingsPath) return
+    savedSettings = Status.parseSavedSettings(settingsStore.text())
+    settingsLoaded = true
+    saveSettings.restart()
+  }
+
+  Timer {
+    id: saveSettings
+    interval: 250
+    onTriggered: {
+      if (!root.settingsLoaded || !root.settingsPath) return
+      var serialized = JSON.stringify({ schemaVersion: 1, settings: root.statusSettings })
+      if (settingsStore.text() !== serialized) settingsStore.setText(serialized)
+      if (JSON.stringify(root.savedSettings) !== JSON.stringify(root.statusSettings))
+        root.savedSettings = root.statusSettings
+    }
+  }
 
   FileView {
     id: snapshotFile

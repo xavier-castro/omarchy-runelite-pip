@@ -31,6 +31,8 @@ Click the widget to see each herb patch and all four birdhouse locations. Both b
 
 ### Live Hitpoints and Prayer
 
+The widget automatically saves its snapshot path, herb route, and live-vitals port outside the plugin checkout in `~/.local/state/omarchy-runelite-pip/settings.json` (honoring `XDG_STATE_HOME`). If those keys disappear from the bar configuration, it restores them from this saved copy. Explicit bar settings always override saved values, including an empty route or `liveVitalsPort: 0`. Plugin updates leave this file intact.
+
 Right-click the status widget to reload the latest herb and birdhouse snapshot and immediately fetch live HP and Prayer when configured. This reads the latest available export; it does not force RuneLite to create a new snapshot.
 
 Install **Custom Stat Layout** from RuneLite's Plugin Hub. Use the port shown in its sidebar, usually 5030.

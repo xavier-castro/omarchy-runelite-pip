@@ -15,9 +15,11 @@ function readObject(text, maxLength) {
 function normalizeSettings(settings) {
   settings = settings || {}
   var path = settings.snapshotPath
+  var port = settings.liveVitalsPort
   var route = Array.isArray(settings.herbPatches) ? settings.herbPatches.slice(0, 32) : []
   return {
     snapshotPath: typeof path === "string" && path.length <= 4096 && /^\/[^\x00-\x1f]+\.json$/.test(path) ? path : "",
+    liveVitalsPort: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 0,
     herbPatches: route.filter(function (name, index) {
       return typeof name === "string" && name.trim().length > 0 && name.length <= 100 && route.indexOf(name) === index
     })
@@ -34,6 +36,16 @@ function readPoints(current, maximum) {
   if (!Number.isInteger(current) || current < 0 || current > 999
     || !Number.isInteger(maximum) || maximum < 1 || maximum > 99) return null
   return { current: current, maximum: maximum }
+}
+
+function parseLiveVitals(text, now) {
+  var data = readObject(text, 8192)
+  if (!data || data.ok !== true || data.loggedIn !== true || !Number.isSafeInteger(data.tickTs)) return null
+  var age = now - data.tickTs
+  if (age < 0 || age > 5000) return null
+  var hp = readPoints(data.hp, data.hpMax)
+  var prayer = readPoints(data.prayer, data.prayerMax)
+  return hp && prayer ? { hp: hp, prayer: prayer } : null
 }
 
 function parseSnapshot(text) {

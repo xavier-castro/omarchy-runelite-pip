@@ -14,17 +14,50 @@ BarWidget {
 
   property bool popupOpen: false
   property var snapshot: null
+  property var liveVitals: null
+  property var vitalsRequest: null
   property double now: Date.now()
 
   readonly property var statusSettings: Status.normalizeSettings(settings)
-  readonly property string snapshotPath: statusSettings.snapshotPath
-  readonly property var route: Status.summarizeRoute(snapshot && snapshot.herbs, statusSettings.herbPatches, now)
-  readonly property bool fresh: Status.vitalsAreFresh(snapshot, now)
+  readonly property string snapshotPath: statusSettings?.snapshotPath ?? ""
+  readonly property int liveVitalsPort: statusSettings?.liveVitalsPort ?? 0
+  readonly property var herbPatches: statusSettings?.herbPatches ?? []
+  readonly property var route: Status.summarizeRoute(snapshot && snapshot.herbs, herbPatches, now)
+  readonly property bool snapshotVitalsFresh: !liveVitalsPort && Status.vitalsAreFresh(snapshot, now)
+  readonly property var currentVitals: liveVitalsPort ? liveVitals : (snapshotVitalsFresh ? snapshot : null)
   readonly property string vitals: strings.t("status.vitals")
-    .arg(points(fresh && snapshot.hp)).arg(points(fresh && snapshot.prayer))
+    .arg(points(currentVitals && currentVitals.hp)).arg(points(currentVitals && currentVitals.prayer))
   readonly property string summary: strings.t("status.summary").arg(herbSummary()).arg(vitals)
 
   onSnapshotPathChanged: snapshot = null
+  onLiveVitalsPortChanged: {
+    clearVitalsRequest()
+    liveVitals = null
+  }
+
+  function clearVitalsRequest() {
+    var request = vitalsRequest
+    if (!request) return
+    vitalsRequest = null
+    request.onreadystatechange = null
+    request.abort()
+  }
+
+  function fetchLiveVitals() {
+    if (vitalsRequest) return
+    var request = new XMLHttpRequest()
+    vitalsRequest = request
+    request.onreadystatechange = function () {
+      if (request.readyState !== XMLHttpRequest.DONE) return
+      request.onreadystatechange = null
+      vitalsTimeout.stop()
+      vitalsRequest = null
+      root.liveVitals = request.status === 200 ? Status.parseLiveVitals(request.responseText, Date.now()) : null
+    }
+    request.open("GET", "http://127.0.0.1:" + liveVitalsPort + "/stats.json")
+    vitalsTimeout.restart()
+    request.send()
+  }
 
   function close() { popupOpen = false }
 
@@ -38,7 +71,7 @@ BarWidget {
   }
 
   function herbSummary() {
-    if (!statusSettings.herbPatches.length || !snapshot) return strings.t("status.herbsUnavailable")
+    if (!herbPatches.length || !snapshot) return strings.t("status.herbsUnavailable")
     if (route.needsCheck) return strings.t("status.herbsCheck")
     if (route.eta > 0) return strings.t("status.herbsGrowing").arg(minutes(route.eta))
     return strings.t("status.herbsReady")
@@ -72,7 +105,7 @@ BarWidget {
   Timer {
     interval: 1000
     repeat: true
-    running: root.fresh || root.route.eta > 0
+    running: root.snapshotVitalsFresh || root.route.eta > 0
     onTriggered: root.now = Date.now()
   }
 
@@ -81,6 +114,23 @@ BarWidget {
     repeat: true
     running: root.snapshotPath !== "" && !root.snapshot
     onTriggered: snapshotFile.reload()
+  }
+
+  Timer {
+    interval: root.liveVitals ? 250 : 1500
+    running: root.liveVitalsPort > 0
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.fetchLiveVitals()
+  }
+
+  Timer {
+    id: vitalsTimeout
+    interval: 750
+    onTriggered: {
+      root.clearVitalsRequest()
+      root.liveVitals = null
+    }
   }
 
   WidgetButton {
@@ -114,15 +164,20 @@ BarWidget {
       }
 
       DetailText {
-        visible: !root.snapshotPath || !root.snapshot || !root.fresh
+        visible: !root.snapshotPath || !root.snapshot || (!root.liveVitalsPort && !root.snapshotVitalsFresh)
         text: !root.snapshotPath ? strings.t("status.configure")
           : !root.snapshot ? strings.t("status.waiting")
           : strings.t("status.stale")
       }
 
       DetailText {
+        visible: root.liveVitalsPort > 0 && !root.liveVitals
+        text: strings.t("status.liveVitalsUnavailable")
+      }
+
+      DetailText {
         visible: root.snapshotPath !== ""
-        text: !root.statusSettings.herbPatches.length ? strings.t("status.configureRoute") : strings.t("status.estimate")
+        text: !root.herbPatches.length ? strings.t("status.configureRoute") : strings.t("status.estimate")
       }
 
       Repeater {

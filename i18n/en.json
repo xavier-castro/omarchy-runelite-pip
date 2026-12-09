@@ -12,6 +12,7 @@
   "status.configureRoute": "Add your herb patches to the OSRS Status bar settings.",
   "status.waiting": "Waiting for a Character Snapshot export.",
   "status.stale": "The last HP and Prayer reading expired.",
+  "status.liveVitalsUnavailable": "Live HP and Prayer are unavailable. Check Custom Stat Layout and your RuneLite login.",
   "status.estimate": "Herb estimates use the last state RuneLite saw at each patch.",
   "status.patchRow": "%1 · %2",
   "status.patch.growing": "~%1m",

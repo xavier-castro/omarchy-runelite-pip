@@ -70,3 +70,35 @@ test('the bar accepts a local JSON path and ignores invalid snapshots', () => {
   assert.equal(status.parseSnapshot('{"schemaVersion":1}'), null);
   assert.equal(status.parseSnapshot('{'), null);
 });
+
+test('a game tick can report boosted HP and zero Prayer', () => {
+  const data = {
+    ok: true, loggedIn: true, tickTs: now - 250,
+    hp: 105, hpMax: 99, prayer: 0, prayerMax: 77,
+  };
+  const vitals = status.parseLiveVitals(JSON.stringify(data), now);
+  assert.equal(vitals.hp.current, 105);
+  assert.equal(vitals.hp.maximum, 99);
+  assert.equal(vitals.prayer.current, 0);
+});
+
+test('live vitals clear on logout, an old tick, or invalid numbers', () => {
+  const data = {
+    ok: true, loggedIn: true, tickTs: now,
+    hp: 99, hpMax: 99, prayer: 65, prayerMax: 77,
+  };
+  for (const changes of [
+    { loggedIn: false }, { tickTs: now - 5001 }, { tickTs: now + 1 },
+    { hp: -1 }, { prayerMax: 0 }, { prayer: '65' }, { ok: false },
+  ]) {
+    assert.equal(status.parseLiveVitals(JSON.stringify({ ...data, ...changes }), now), null);
+  }
+  assert.equal(status.parseLiveVitals('{', now), null);
+});
+
+test('the live endpoint accepts only a numeric TCP port and is off by default', () => {
+  assert.equal(status.normalizeSettings({ liveVitalsPort: 5030 }).liveVitalsPort, 5030);
+  for (const port of [undefined, '5030', 0, 65536, 5030.5]) {
+    assert.equal(status.normalizeSettings({ liveVitalsPort: port }).liveVitalsPort, 0);
+  }
+});

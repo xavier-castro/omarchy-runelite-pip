@@ -29,6 +29,16 @@ omarchy bar set xavier-castro.runelite-pip herbPatches '["Catherby herb", "Ardou
 
 Click the widget to see each patch. The countdown uses the last estimated finish among the configured patches and continues after logout. **Check herbs** means one or more patches are unknown, empty, diseased, or dead. Estimates use the state RuneLite last saw when you visited each patch.
 
+### Live Hitpoints and Prayer
+
+Install **Custom Stat Layout** from RuneLite's Plugin Hub. Use the port shown in its sidebar, usually 5030.
+
+```bash
+omarchy bar set xavier-castro.runelite-pip liveVitalsPort 5030 --json
+```
+
+The widget reads the plugin's local feed every 250 ms while logged in. Hitpoints and Prayer clear when the feed is unavailable or the client logs out. Character Snapshot supplies the herb timers. Set `liveVitalsPort` to `0` to return to snapshot-based readings. [Custom Stat Layout endpoint](https://github.com/RasmonT/custom-stat-layout#what-it-serves)
+
 ## Remove
 
 ```bash

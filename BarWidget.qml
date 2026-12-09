@@ -82,11 +82,6 @@ BarWidget {
     return strings.t("status.patch." + patch.state)
   }
 
-  function openDetails() {
-    popupOpen = !popupOpen
-    if (popupOpen && snapshotPath) snapshotFile.reload()
-  }
-
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   FileView {
@@ -140,7 +135,7 @@ BarWidget {
     text: root.bar && root.bar.vertical ? "󰔛" : root.summary
     tooltipText: root.summary
     onPressed: function(mouseButton) {
-      if (mouseButton === Qt.LeftButton) root.openDetails()
+      if (mouseButton === Qt.LeftButton) root.popupOpen = !root.popupOpen
     }
   }
 

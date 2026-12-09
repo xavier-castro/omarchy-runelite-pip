@@ -5,11 +5,20 @@
   "version": "0.1.0",
   "author": "Xavier Castro",
   "license": "MIT",
-  "description": "A small live picture-in-picture of your RuneLite client while you are on another workspace. Drag or scroll to move and resize it; click it to jump back to the game. Forked from ricardofelixb.game-pip.",
+  "description": "RuneLite picture-in-picture with an optional herb timer, Hitpoints and Prayer on the bar.",
   "kinds": [
-    "service"
+    "service",
+    "bar-widget"
   ],
   "entryPoints": {
-    "service": "Service.qml"
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "OSRS Status",
+    "description": "Herb run countdown, Hitpoints and Prayer",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
   }
 }

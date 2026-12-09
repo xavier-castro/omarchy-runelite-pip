@@ -4,7 +4,7 @@ An Omarchy shell plugin that keeps an eye on your RuneLite client. When RuneLite
 
 Forked from [ricardofelixb/omarchy-game-pip](https://github.com/ricardofelixb/omarchy-game-pip), which does the same for Steam games.
 
-There is no bar icon, no settings and nothing to set up.
+The PiP works without configuration. An optional **OSRS Status** bar widget shows herb and birdhouse countdowns, Hitpoints, and Prayer.
 
 ## Install
 
@@ -14,6 +14,30 @@ omarchy restart shell
 ```
 
 Services mount when the shell starts, so restart it once after enabling.
+
+## OSRS Status bar widget
+
+Install **Character Snapshot** from RuneLite's Plugin Hub and keep RuneLite's **Time Tracking** enabled. In Character Snapshot, enable **Vitals**, **Skills**, and **Farming and birdhouse timers**. Log in and wait for its first local export. You can disable the other export categories for this widget. The shortest save interval is 30 seconds. HP and Prayer display the latest exported values and clear when the reading is 90 seconds old. [Character Snapshot export schema](https://github.com/Oveduumnakal/runelite-character-snapshot/blob/main/SCHEMA.md)
+
+Add the widget and set your character's absolute snapshot path. Use the exact `patch` names from the export's `timers.farming` list for your route.
+
+```bash
+omarchy bar put xavier-castro.runelite-pip --section right
+omarchy bar set xavier-castro.runelite-pip snapshotPath "/home/you/.runelite/osrs-companion/your_character.json"
+omarchy bar set xavier-castro.runelite-pip herbPatches '["Catherby herb", "Ardougne herb"]' --json
+```
+
+Click the widget to see each herb patch and all four birdhouse locations. Both badges highlight when the last location is less than five minutes from ready, and stay highlighted when ready. Missing, empty, or unhealthy locations prevent the highlight. Birdhouses use all four Fossil Island locations automatically. The countdown uses the last estimated finish among the configured patches and continues after logout. **Check herbs** means one or more patches are unknown, empty, diseased, or dead. Estimates use the state RuneLite last saw when you visited each patch.
+
+### Live Hitpoints and Prayer
+
+Install **Custom Stat Layout** from RuneLite's Plugin Hub. Use the port shown in its sidebar, usually 5030.
+
+```bash
+omarchy bar set xavier-castro.runelite-pip liveVitalsPort 5030 --json
+```
+
+The widget reads the plugin's local feed every 250 ms while logged in. Hitpoints and Prayer badges hide when the feed is unavailable, the client logs out, or RuneLite closes. They remain visible when RuneLite loses window focus. Character Snapshot supplies the herb and birdhouse timers. Set `liveVitalsPort` to `0` to return to snapshot-based readings. [Custom Stat Layout endpoint](https://github.com/RasmonT/custom-stat-layout#what-it-serves)
 
 ## Remove
 
@@ -49,6 +73,7 @@ rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-runelite-pip"
 ```bash
 node --test test/
 omarchy plugin validate .
+omarchy agent look plugin .
 ```
 
 The detection, visibility, placement and clamping rules live in `Model.js` as pure functions; `Service.qml` wires them to Hyprland and `PipWindow.qml` draws the picture.

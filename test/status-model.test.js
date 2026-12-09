@@ -118,3 +118,49 @@ test('Prayer warns below 13 current points, including zero', () => {
   assert.equal(status.prayerTone({ current: 0 }), 'yellow');
   assert.equal(status.prayerTone(null), '');
 });
+
+
+test('timers highlight only when every location is ready in less than five minutes', () => {
+  const data = snapshot([
+    patch('First', 'HARVESTABLE'),
+    patch('Last', 'GROWING', after(5)),
+  ]);
+  const route = ['First', 'Last'];
+  assert.equal(status.timerHighlighted(status.summarizeRoute(data.herbs, route, now)), false);
+  assert.equal(status.timerHighlighted(status.summarizeRoute(data.herbs, route, now + 1)), true);
+  assert.equal(status.timerHighlighted(status.summarizeRoute(data.herbs, route, now + 5 * minute)), true);
+  assert.equal(status.timerHighlighted(status.summarizeRoute(data.herbs, [...route, 'Missing'], now)), false);
+  assert.equal(status.timerHighlighted(status.summarizeRoute(data.herbs, [], now)), false);
+});
+
+test('birdhouse countdown uses the last of all four houses and continues after logout', () => {
+  const data = status.parseSnapshot(JSON.stringify({
+    schemaVersion: 2, lastUpdated: after(0),
+    timers: { birdhouses: Array.from(status.BIRDHOUSE_SPACES, (space, i) => ({
+      space, state: 'SEEDED', readyAt: after(10 + i),
+    })) },
+  }));
+  const summarize = (time) => status.summarizeRoute(data.birdhouses, status.BIRDHOUSE_SPACES, time);
+  assert.equal(summarize(now).eta, 13 * minute);
+  assert.equal(status.timerHighlighted(summarize(now + 8 * minute)), false);
+  assert.equal(status.timerHighlighted(summarize(now + 8 * minute + 1)), true);
+  assert.equal(summarize(now + 13 * minute).eta, 0);
+  assert.equal(summarize(now + 13 * minute).needsCheck, false);
+});
+
+test('missing, empty, unseeded and invalid birdhouses prevent a ready highlight', () => {
+  for (const badHouse of [null, { state: 'EMPTY' }, { state: 'BUILT' },
+    { state: 'UNKNOWN' }, { state: 'SEEDED', readyAt: 'invalid' }]) {
+    const houses = Array.from(status.BIRDHOUSE_SPACES, (space) => ({ space, state: 'READY' }));
+    if (badHouse) houses[0] = { space: houses[0].space, ...badHouse };
+    else houses.shift();
+    const data = status.parseSnapshot(JSON.stringify({
+      schemaVersion: 2, lastUpdated: after(0), timers: { birdhouses: houses },
+    }));
+    const route = status.summarizeRoute(data.birdhouses, status.BIRDHOUSE_SPACES, now);
+    assert.equal(route.needsCheck, true);
+    assert.equal(status.timerHighlighted(route), false);
+    if (badHouse?.state === 'BUILT') assert.equal(route.rows[0].state, 'unseeded');
+  }
+  assert.equal(status.summarizeRoute(snapshot([]).birdhouses, status.BIRDHOUSE_SPACES, now).needsCheck, true);
+});

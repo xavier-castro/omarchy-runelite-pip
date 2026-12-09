@@ -1,6 +1,14 @@
 .pragma library
 
 var VITALS_MAX_AGE = 90000
+var BIRDHOUSE_SPACES = [
+  "Mushroom Meadow (North)", "Mushroom Meadow (South)",
+  "Verdant Valley (Northeast)", "Verdant Valley (Southwest)"
+]
+
+function timerHighlighted(route) {
+  return route.rows.length > 0 && !route.needsCheck && route.eta < 5 * 60000
+}
 
 function readObject(text, maxLength) {
   if (typeof text !== "string" || text.length > maxLength) return null
@@ -75,11 +83,22 @@ function parseSnapshot(text) {
       herbs[patch.patch] = { state: patch.state, readyAt: timestamp(patch.readyAt) }
     })
   }
+  var birdhouses = Object.create(null)
+  var houses = data.timers && data.timers.birdhouses
+  if (Array.isArray(houses)) {
+    houses.slice(0, 32).forEach(function (house) {
+      if (!house || BIRDHOUSE_SPACES.indexOf(house.space) === -1) return
+      var state = house.state === "SEEDED" ? "GROWING"
+        : house.state === "READY" ? "HARVESTABLE" : house.state
+      birdhouses[house.space] = { state: state, readyAt: timestamp(house.readyAt) }
+    })
+  }
   return {
     updatedAt: updatedAt,
     hp: readPoints(vitals.currentHitpoints, vitals.maxHitpoints),
     prayer: readPoints(vitals.currentPrayer, vitals.maxPrayer),
-    herbs: herbs
+    herbs: herbs,
+    birdhouses: birdhouses
   }
 }
 
@@ -103,6 +122,7 @@ function summarizeRoute(herbs, route, now) {
       case "DISEASED": state = "diseased"; break
       case "DEAD": state = "dead"; break
       case "EMPTY": state = "empty"; break
+      case "BUILT": state = "unseeded"; break
       }
     }
     if (state !== "ready" && state !== "growing") needsCheck = true

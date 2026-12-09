@@ -1,10 +1,12 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "StatusModel.js" as Status
+import "Model.js" as Model
 
 BarWidget {
   id: root
@@ -23,10 +25,23 @@ BarWidget {
   readonly property int liveVitalsPort: statusSettings?.liveVitalsPort ?? 0
   readonly property var herbPatches: statusSettings?.herbPatches ?? []
   readonly property var route: Status.summarizeRoute(snapshot && snapshot.herbs, herbPatches, now)
+  readonly property var birdhouseRoute: Status.summarizeRoute(snapshot && snapshot.birdhouses, Status.BIRDHOUSE_SPACES, now)
   readonly property bool snapshotVitalsFresh: !liveVitalsPort && Status.vitalsAreFresh(snapshot, now)
-  readonly property var currentVitals: liveVitalsPort ? liveVitals : (snapshotVitalsFresh ? snapshot : null)
+  readonly property bool runeliteRunning: {
+    var clients = Hyprland.toplevels ? Hyprland.toplevels.values : []
+    for (var i = 0; i < clients.length; i++) {
+      if (Model.isGame(clients[i].lastIpcObject)) return true
+    }
+    return false
+  }
+  readonly property var currentVitals: !runeliteRunning ? null
+    : liveVitalsPort ? liveVitals : (snapshotVitalsFresh ? snapshot : null)
   readonly property string vitals: formatVitals(strings.t("status.hp"), strings.t("status.prayer"))
-  readonly property string summary: strings.t("status.summary").replace("%1", herbSummary(strings.t("status.herbs"))).replace("%2", vitals)
+  readonly property string timerSummary: strings.t("status.summary")
+    .replace("%1", timerText(route, strings.t("status.herbs")))
+    .replace("%2", timerText(birdhouseRoute, strings.t("status.birdhouses")))
+  readonly property string summary: currentVitals
+    ? strings.t("status.summary").replace("%1", timerSummary).replace("%2", vitals) : timerSummary
   readonly property var vitalColors: ({
     green: "#00E200",
     yellow: Commons.Color.warning,
@@ -79,10 +94,10 @@ BarWidget {
     return I18n.formatNumber(Math.ceil(eta / 60000))
   }
 
-  function herbSummary(label) {
-    if (!herbPatches.length || !snapshot) return strings.t("status.herbsUnavailable").replace("%1", label)
-    if (route.needsCheck) return strings.t("status.herbsCheck").replace("%1", label)
-    if (route.eta > 0) return strings.t("status.herbsGrowing").replace("%1", label).replace("%2", minutes(route.eta))
+  function timerText(timerRoute, label) {
+    if (!timerRoute.rows.length || !snapshot) return strings.t("status.herbsUnavailable").replace("%1", label)
+    if (timerRoute.needsCheck) return strings.t("status.herbsCheck").replace("%1", label)
+    if (timerRoute.eta > 0) return strings.t("status.herbsGrowing").replace("%1", label).replace("%2", minutes(timerRoute.eta))
     return strings.t("status.herbsReady").replace("%1", label)
   }
 
@@ -109,7 +124,7 @@ BarWidget {
   Timer {
     interval: 1000
     repeat: true
-    running: root.snapshotVitalsFresh || root.route.eta > 0
+    running: root.snapshotVitalsFresh || root.route.eta > 0 || root.birdhouseRoute.eta > 0
     onTriggered: root.now = Date.now()
   }
 
@@ -160,10 +175,17 @@ BarWidget {
       StatusIndicator {
         id: herbReading
         pill: true
-        text: root.herbSummary("󰹦")
-        foreground: button.foreground
+        text: root.timerText(root.route, "󰹦")
+        foreground: Status.timerHighlighted(root.route) ? Commons.Color.warning : button.foreground
         labelFont.family: button.fontFamily
         labelFont.pixelSize: button.fontSize
+      }
+
+      StatusIndicator {
+        pill: true
+        text: root.timerText(root.birdhouseRoute, "󱗆")
+        foreground: Status.timerHighlighted(root.birdhouseRoute) ? Commons.Color.warning : button.foreground
+        labelFont: herbReading.labelFont
       }
 
       VitalsLine {
@@ -216,8 +238,20 @@ BarWidget {
         text: !root.herbPatches.length ? strings.t("status.configureRoute") : strings.t("status.estimate")
       }
 
+      DetailText { text: strings.t("status.herbs") }
+
       Repeater {
         model: root.popupOpen ? root.route.rows : []
+        DetailText {
+          required property var modelData
+          text: strings.t("status.patchRow").arg(modelData.name).arg(root.patchStatus(modelData))
+        }
+      }
+
+      DetailText { text: strings.t("status.birdhouses") }
+
+      Repeater {
+        model: root.popupOpen ? root.birdhouseRoute.rows : []
         DetailText {
           required property var modelData
           text: strings.t("status.patchRow").arg(modelData.name).arg(root.patchStatus(modelData))
@@ -228,6 +262,7 @@ BarWidget {
 
   component VitalsLine: Row {
     id: line
+    visible: root.currentVitals !== null
     required property string hpLabel
     required property string prayerLabel
     required property color foreground

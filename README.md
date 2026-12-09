@@ -4,7 +4,7 @@ An Omarchy shell plugin that keeps an eye on your RuneLite client. When RuneLite
 
 Forked from [ricardofelixb/omarchy-game-pip](https://github.com/ricardofelixb/omarchy-game-pip), which does the same for Steam games.
 
-The PiP works without configuration. An optional **OSRS Status** bar widget shows your herb run countdown, Hitpoints, and Prayer.
+The PiP works without configuration. An optional **OSRS Status** bar widget shows herb and birdhouse countdowns, Hitpoints, and Prayer.
 
 ## Install
 
@@ -27,7 +27,7 @@ omarchy bar set xavier-castro.runelite-pip snapshotPath "/home/you/.runelite/osr
 omarchy bar set xavier-castro.runelite-pip herbPatches '["Catherby herb", "Ardougne herb"]' --json
 ```
 
-Click the widget to see each patch. The countdown uses the last estimated finish among the configured patches and continues after logout. **Check herbs** means one or more patches are unknown, empty, diseased, or dead. Estimates use the state RuneLite last saw when you visited each patch.
+Click the widget to see each herb patch and all four birdhouse locations. Both badges highlight when the last location is less than five minutes from ready, and stay highlighted when ready. Missing, empty, or unhealthy locations prevent the highlight. Birdhouses use all four Fossil Island locations automatically. The countdown uses the last estimated finish among the configured patches and continues after logout. **Check herbs** means one or more patches are unknown, empty, diseased, or dead. Estimates use the state RuneLite last saw when you visited each patch.
 
 ### Live Hitpoints and Prayer
 
@@ -37,7 +37,7 @@ Install **Custom Stat Layout** from RuneLite's Plugin Hub. Use the port shown in
 omarchy bar set xavier-castro.runelite-pip liveVitalsPort 5030 --json
 ```
 
-The widget reads the plugin's local feed every 250 ms while logged in. Hitpoints and Prayer clear when the feed is unavailable or the client logs out. Character Snapshot supplies the herb timers. Set `liveVitalsPort` to `0` to return to snapshot-based readings. [Custom Stat Layout endpoint](https://github.com/RasmonT/custom-stat-layout#what-it-serves)
+The widget reads the plugin's local feed every 250 ms while logged in. Hitpoints and Prayer badges hide when the feed is unavailable, the client logs out, or RuneLite closes. They remain visible when RuneLite loses window focus. Character Snapshot supplies the herb and birdhouse timers. Set `liveVitalsPort` to `0` to return to snapshot-based readings. [Custom Stat Layout endpoint](https://github.com/RasmonT/custom-stat-layout#what-it-serves)
 
 ## Remove
 

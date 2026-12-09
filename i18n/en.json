@@ -16,12 +16,14 @@
   "status.waiting": "Waiting for a Character Snapshot export.",
   "status.stale": "The last HP and Prayer reading expired.",
   "status.liveVitalsUnavailable": "Live HP and Prayer are unavailable. Check Custom Stat Layout and your RuneLite login.",
-  "status.estimate": "Herb estimates use the last state RuneLite saw at each patch.",
+  "status.estimate": "Herb and birdhouse estimates use the last state RuneLite saw at each location.",
   "status.patchRow": "%1 · %2",
   "status.patch.growing": "~%1m",
   "status.patch.ready": "Ready",
   "status.patch.unknown": "Unknown",
   "status.patch.diseased": "Diseased",
   "status.patch.dead": "Dead",
-  "status.patch.empty": "Empty"
+  "status.patch.empty": "Empty",
+  "status.birdhouses": "Birdhouses",
+  "status.patch.unseeded": "Not seeded"
 }

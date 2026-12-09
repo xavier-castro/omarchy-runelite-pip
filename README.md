@@ -4,7 +4,7 @@ An Omarchy shell plugin that keeps an eye on your RuneLite client. When RuneLite
 
 Forked from [ricardofelixb/omarchy-game-pip](https://github.com/ricardofelixb/omarchy-game-pip), which does the same for Steam games.
 
-There is no bar icon, no settings and nothing to set up.
+The PiP works without configuration. An optional **OSRS Status** bar widget shows your herb run countdown, Hitpoints, and Prayer.
 
 ## Install
 
@@ -14,6 +14,20 @@ omarchy restart shell
 ```
 
 Services mount when the shell starts, so restart it once after enabling.
+
+## OSRS Status bar widget
+
+Install **Character Snapshot** from RuneLite's Plugin Hub and keep RuneLite's **Time Tracking** enabled. In Character Snapshot, enable **Vitals**, **Skills**, and **Farming and birdhouse timers**. Log in and wait for its first local export. You can disable the other export categories for this widget. The shortest save interval is 30 seconds. HP and Prayer display the latest exported values and clear when the reading is 90 seconds old. [Character Snapshot export schema](https://github.com/Oveduumnakal/runelite-character-snapshot/blob/main/SCHEMA.md)
+
+Add the widget and set your character's absolute snapshot path. Use the exact `patch` names from the export's `timers.farming` list for your route.
+
+```bash
+omarchy bar put xavier-castro.runelite-pip --section right
+omarchy bar set xavier-castro.runelite-pip snapshotPath "/home/you/.runelite/osrs-companion/your_character.json"
+omarchy bar set xavier-castro.runelite-pip herbPatches '["Catherby herb", "Ardougne herb"]' --json
+```
+
+Click the widget to see each patch. The countdown uses the last estimated finish among the configured patches and continues after logout. **Check herbs** means one or more patches are unknown, empty, diseased, or dead. Estimates use the state RuneLite last saw when you visited each patch.
 
 ## Remove
 
@@ -49,6 +63,7 @@ rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-runelite-pip"
 ```bash
 node --test test/
 omarchy plugin validate .
+omarchy agent look plugin .
 ```
 
 The detection, visibility, placement and clamping rules live in `Model.js` as pure functions; `Service.qml` wires them to Hyprland and `PipWindow.qml` draws the picture.

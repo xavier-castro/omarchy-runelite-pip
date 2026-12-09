@@ -1,3 +1,23 @@
 {
-  "pip.untitled": "RuneLite"
+  "pip.untitled": "RuneLite",
+  "status.summary": "%1 · %2",
+  "status.vitals": "HP %1 · Prayer %2",
+  "status.points": "%1/%2",
+  "status.unavailable": "—",
+  "status.herbsUnavailable": "Herbs —",
+  "status.herbsCheck": "Check herbs",
+  "status.herbsGrowing": "Herbs ~%1m",
+  "status.herbsReady": "Herbs ready",
+  "status.configure": "Set the snapshot file in the OSRS Status bar settings.",
+  "status.configureRoute": "Add your herb patches to the OSRS Status bar settings.",
+  "status.waiting": "Waiting for a Character Snapshot export.",
+  "status.stale": "The last HP and Prayer reading expired.",
+  "status.estimate": "Herb estimates use the last state RuneLite saw at each patch.",
+  "status.patchRow": "%1 · %2",
+  "status.patch.growing": "~%1m",
+  "status.patch.ready": "Ready",
+  "status.patch.unknown": "Unknown",
+  "status.patch.diseased": "Diseased",
+  "status.patch.dead": "Dead",
+  "status.patch.empty": "Empty"
 }

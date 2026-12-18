@@ -21,6 +21,8 @@ PanelWindow {
   property var toplevel: null
   property var client: null
   property string fallbackTitle: ""
+  // The character is idle: the border turns yellow until RuneLite is focused.
+  property bool idle: false
   // Saved placement as fractions of the screen ({ x, y, width }), or null.
   property var placement: null
   // Pixel rect while a gesture is under way; it tracks the pointer directly.
@@ -59,7 +61,8 @@ PanelWindow {
   readonly property var desktopEntry: DesktopEntries.byId("runelite") || DesktopEntries.byId("net.runelite.RuneLite")
     || DesktopEntries.byId("com.adamcake.Bolt") || (appId ? DesktopEntries.heuristicLookup(appId) : null)
   readonly property string iconSource: desktopEntry && desktopEntry.icon ? Quickshell.iconPath(desktopEntry.icon, true) : ""
-  readonly property int border: Math.max(1, Style.normalBorderWidth)
+  readonly property color idleColor: "#ffd60a"
+  readonly property int border: Math.max(idle ? 2 : 1, Style.normalBorderWidth)
 
   visible: mapped
   color: "transparent"
@@ -157,7 +160,7 @@ PanelWindow {
     height: window.rect.height
     radius: Style.cornerRadius
     color: Color.background
-    borderSpec: Border.flat(Util.alpha(Color.menu.border, 0.6), window.border)
+    borderSpec: Border.flat(window.idle ? window.idleColor : Util.alpha(Color.menu.border, 0.6), window.border)
     opacity: window.shown ? 1 : 0
     scale: window.shown ? 1 : 0.97
 

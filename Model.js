@@ -191,3 +191,52 @@ function focusCommand(address) {
   if (value.indexOf("0x") !== 0) value = "0x" + value
   return 'hl.dsp.focus({ window = "address:' + value + '" })'
 }
+
+// RuneLite's Idle Notifier is the only source of "the character went idle", and
+// it reports through a desktop notification (notify-send on Linux): the title is
+// "RuneLite" or "RuneLite - <character>" and the body "You are now idle!". Other
+// idle messages ("about to log out", "stopped moving") do not say "now idle".
+var NOTICE_SOURCE = /^runelite\b/i
+var IDLE_BODY = /\bnow idle\b/i
+
+// { appName, summary, body } of a desktop notification -> true for RuneLite's
+// idle message.
+function isIdleNotice(notice) {
+  if (!notice) return false
+  return (NOTICE_SOURCE.test(String(notice.appName || "")) || NOTICE_SOURCE.test(String(notice.summary || "")))
+    && IDLE_BODY.test(String(notice.body || ""))
+}
+
+// Reads `dbus-monitor` output one line at a time. A Notify call lists its
+// strings in order (app name, icon, summary, body) at the top indentation; the
+// nested action and hint strings are indented further and come after the body.
+// feed() returns { appName, icon, summary, body } on the line that completes a
+// call, otherwise null. A string that spans lines abandons that call.
+function createNoticeParser() {
+  var strings = null
+  return {
+    feed: function (line) {
+      var text = String(line)
+      if (/^method call .* member=Notify\s*$/.test(text)) {
+        strings = []
+        return null
+      }
+      if (strings === null) return null
+      if (/^(signal|method call|method return|error) /.test(text)) {
+        strings = null
+        return null
+      }
+      if (!/^ {3}string "/.test(text)) return null
+      var match = /^ {3}string "(.*)"$/.exec(text)
+      if (!match) {
+        strings = null
+        return null
+      }
+      strings.push(match[1])
+      if (strings.length < 4) return null
+      var notice = { appName: strings[0], icon: strings[1], summary: strings[2], body: strings[3] }
+      strings = null
+      return notice
+    }
+  }
+}

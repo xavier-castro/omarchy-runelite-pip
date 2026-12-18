@@ -4,7 +4,7 @@ An Omarchy shell plugin that keeps an eye on your RuneLite client. When RuneLite
 
 Forked from [ricardofelixb/omarchy-game-pip](https://github.com/ricardofelixb/omarchy-game-pip), which does the same for Steam games.
 
-The PiP works without configuration. An optional **OSRS Status** bar widget shows herb and birdhouse countdowns, Hitpoints, and Prayer.
+The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. An optional **OSRS Status** bar widget shows herb and birdhouse countdowns, Hitpoints, and Prayer.
 
 ## Install
 
@@ -14,6 +14,14 @@ omarchy restart shell
 ```
 
 Services mount when the shell starts, so restart it once after enabling.
+
+## Idle highlight
+
+When your character goes idle, the PiP's border turns yellow, so you can tell from another workspace that it stopped. It uses RuneLite's own **Idle Notifier** plugin, which reports idleness as a desktop notification (`You are now idle!`).
+
+- Keep **Idle Notifier** enabled with its *Animation Idle* or *Interaction Idle* alerts on, and RuneLite's **Tray notifications** on (the default). RuneLite only notifies while its window is unfocused, which is when the PiP is useful. Each alert also shows as a normal desktop notification.
+- The border goes back to normal when RuneLite is focused again (clicking the PiP does it) or RuneLite closes. RuneLite sends no "no longer idle" message, so the highlight stays until you return.
+- While RuneLite is open, the service watches desktop notifications with `dbus-monitor`. It reads each one in memory and keeps only RuneLite's idle message; nothing is stored or logged.
 
 ## OSRS Status bar widget
 
@@ -70,6 +78,7 @@ rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-runelite-pip"
 
 - View-only: clicks focus RuneLite, nothing is passed through to it.
 - If RuneLite's "unfocused FPS" limit is on (GPU plugin), the picture follows that frame rate.
+- The idle highlight needs `dbus-monitor` (part of D-Bus) and relies on RuneLite's notifications, so it is only as accurate as Idle Notifier.
 - Hyprland must be configured in Lua (the plugin dispatches `hl.dsp.*` calls).
 
 ## Development

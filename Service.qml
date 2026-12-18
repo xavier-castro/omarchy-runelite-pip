@@ -49,6 +49,18 @@ Item {
   readonly property var game: Model.pickGame(hyprClients)
   readonly property bool wanted: Model.shouldShow(game, hyprMonitors)
 
+  // RuneLite's Idle Notifier reported the character idle, and RuneLite has not
+  // been focused since. Playing again means focusing it (clicking the PiP does),
+  // and the Notifier only speaks while the client is unfocused.
+  property bool idle: false
+  readonly property bool watching: game !== null
+  readonly property bool gameFocused: game !== null && game.focusHistoryID === 0
+  onGameFocusedChanged: { if (gameFocused) idle = false }
+  onWatchingChanged: {
+    notices.running = watching
+    if (!watching) idle = false
+  }
+
   // The window keeps the last game while it fades out, after `game` is gone.
   property var lastGame: null
   property var lastToplevel: null
@@ -94,6 +106,7 @@ Item {
     client: root.lastGame
     fallbackTitle: strings.t("pip.untitled")
     placement: root.placement
+    idle: root.idle
     onPlaced: state => {
       root.placement = state
       store.setText(JSON.stringify(state))
@@ -124,6 +137,28 @@ Item {
     onTriggered: Hyprland.refreshToplevels()
   }
 
+  // Idle Notifier's only output is a desktop notification, so listen for those
+  // while RuneLite is open. Every notification is read in memory and dropped
+  // unless it is RuneLite's idle message.
+  Process {
+    id: notices
+    command: ["dbus-monitor", "--session",
+      "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"]
+    stdout: SplitParser {
+      onRead: line => {
+        var notice = noticeParser.feed(line)
+        if (notice && !root.gameFocused && Model.isIdleNotice(notice)) root.idle = true
+      }
+    }
+    onExited: respawn.restart()
+  }
+  property var noticeParser: Model.createNoticeParser()
+  Timer {
+    id: respawn
+    interval: 5000
+    onTriggered: notices.running = root.watching
+  }
+
   Timer {
     id: refresh
     interval: 100
@@ -134,5 +169,8 @@ Item {
     }
   }
 
-  Component.onCompleted: refresh.start()
+  Component.onCompleted: {
+    notices.running = watching
+    refresh.start()
+  }
 }

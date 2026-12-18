@@ -223,3 +223,71 @@ test('bad stored state falls back to the default (null)', () => {
     '{"x":null,"y":0,"width":0.3}', '{"x":1e999,"y":0,"width":0.3}', undefined, null])
     assert.equal(Model.parseState(text), null, String(text));
 });
+
+const notice = (props) => ({ appName: 'notify-send', summary: 'RuneLite - Cncko', body: 'You are now idle!', ...props });
+
+test('RuneLite\'s idle notification is an idle notice', () => {
+  assert.equal(Model.isIdleNotice(notice({})), true);
+  assert.equal(Model.isIdleNotice(notice({ summary: 'RuneLite' })), true);
+  assert.equal(Model.isIdleNotice(notice({ body: '[Cncko] is now idle!' })), true);
+  assert.equal(Model.isIdleNotice(notice({ appName: 'RuneLite', summary: '' })), true);
+});
+
+test('other RuneLite notifications and other apps are not idle notices', () => {
+  for (const body of ['You are about to log out from idling too long!', 'You have stopped moving!',
+    'Your hitpoints are low', 'Your Prayer level is low', ''])
+    assert.equal(Model.isIdleNotice(notice({ body })), false, body);
+  assert.equal(Model.isIdleNotice(notice({ summary: 'Firefox' })), false);
+  assert.equal(Model.isIdleNotice(notice({ summary: 'Not RuneLite' })), false);
+  for (const value of [null, undefined, {}])
+    assert.equal(Model.isIdleNotice(value), false);
+});
+
+// What `dbus-monitor` prints for one Notify call, as lines.
+const notifyCall = (app, summary, body, extra = []) => [
+  'method call time=1797565299.568922 sender=:1.4443 -> destination=:1.4094 serial=9 path=/org/freedesktop/Notifications; interface=org.freedesktop.Notifications; member=Notify',
+  `   string "${app}"`,
+  '   uint32 0',
+  '   string ""',
+  `   string "${summary}"`,
+  `   string "${body}"`,
+  '   array [',
+  ...extra,
+  '   ]',
+  '   array [',
+  '      dict entry(',
+  '         string "urgency"',
+  '         variant             byte 1',
+  '      )',
+  '   ]',
+  '   int32 -1',
+];
+
+const readNotices = (lines) => {
+  const parser = Model.createNoticeParser();
+  return lines.map((line) => parser.feed(line)).filter(Boolean).map((n) => ({ ...n }));
+};
+
+test('the parser reads app, icon, summary and body from a Notify call', () => {
+  assert.deepEqual(readNotices(notifyCall('notify-send', 'RuneLite - Cncko', 'You are now idle!')),
+    [{ appName: 'notify-send', icon: '', summary: 'RuneLite - Cncko', body: 'You are now idle!' }]);
+});
+
+test('the parser ignores hint strings after the body and reads each call once', () => {
+  const found = readNotices([
+    ...notifyCall('notify-send', 'RuneLite', 'You are now idle!'),
+    'signal time=1.5 sender=org.freedesktop.DBus -> destination=:1.1 serial=1 path=/org/freedesktop/DBus; interface=org.freedesktop.DBus; member=NameAcquired',
+    '   string ":1.4442"',
+    ...notifyCall('Slack', 'Alice', 'lunch?', ['      string "default"', '      string "Open"']),
+  ]);
+  assert.deepEqual(found.map((n) => n.body), ['You are now idle!', 'lunch?']);
+  assert.deepEqual(found.map(Model.isIdleNotice), [true, false]);
+});
+
+test('the parser takes no strings outside a Notify call and drops a split string', () => {
+  assert.deepEqual(readNotices(['   string "a"', '   string "b"', '   string "c"', '   string "d"']), []);
+  const split = notifyCall('notify-send', 'RuneLite', 'You are now idle!');
+  split[5] = '   string "You are now';
+  split.splice(6, 0, 'idle!"');
+  assert.deepEqual(readNotices(split), []);
+});

@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "author": "Xavier Castro",
   "license": "MIT",
-  "description": "RuneLite picture-in-picture with an optional herb timer, Hitpoints and Prayer on the bar.",
+  "description": "RuneLite picture-in-picture with an optional OSRS status pill for Nightmare Zone, combat, idle logout, herbs, dailies and sapling trades.",
   "kinds": [
     "service",
     "bar-widget"
@@ -16,7 +16,7 @@
   },
   "barWidget": {
     "displayName": "OSRS Status",
-    "description": "Herb run countdown, Hitpoints and Prayer",
+    "description": "Up to two OSRS readings that matter now",
     "category": "Tools",
     "allowMultiple": false,
     "defaultSection": "right"

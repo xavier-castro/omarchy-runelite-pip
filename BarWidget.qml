@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
@@ -43,31 +44,57 @@ BarWidget {
     }
     return list
   }
-  readonly property bool runeliteRunning: Model.pickGame(hyprClients) !== null
-  readonly property bool herbsReady: Status.routeReady(route)
+  readonly property var game: Model.pickGame(hyprClients)
+  readonly property bool runeliteRunning: game !== null
   property var marketPrices: null
   property double marketFetchedAt: 0
   readonly property var marketTrades: Market.rankedTrades(marketPrices, now)
+  property string bestTrade: ""
+  property var marketSignal: null
   readonly property var currentVitals: !runeliteRunning ? null
     : liveVitalsPort ? liveVitals : (snapshotVitalsFresh ? snapshot : null)
   readonly property string vitals: strings.t("status.vitals").arg(points(currentVitals?.hp)).arg(points(currentVitals?.prayer))
   readonly property string timerSummary: !snapshot || !route.rows.length ? strings.t("status.herbsUnavailable")
     : route.needsCheck ? strings.t("status.herbsCheck")
-    : herbsReady ? strings.t("status.herbsReady") : strings.t("status.herbsGrowing").arg(minutes(route.eta))
-  readonly property string herbLabel: !snapshot || !route.rows.length || herbsReady ? "󰹦"
-    : route.needsCheck ? "󰹦 !" : "󰹦 " + strings.t("status.minutes").arg(minutes(route.eta))
+    : Status.routeReady(route) ? strings.t("status.herbsReady") : strings.t("status.herbsGrowing").arg(minutes(route.eta))
   readonly property string summary: currentVitals
     ? strings.t("status.summary").replace("%1", timerSummary).replace("%2", vitals) : timerSummary
-  readonly property var vitalColors: ({
-    green: "#00E200",
-    yellow: Commons.Color.warning,
-    red: Commons.Color.urgent
+
+  // The service owns RuneLite's notices; older shells cannot hand it over.
+  property var service: null
+  readonly property bool serviceReachable: !!bar && !!bar.shell && typeof bar.shell.serviceFor === "function"
+  readonly property string livePath: Status.livePath(Quickshell.env("XDG_RUNTIME_DIR") || "", game ? game.pid : 0)
+  readonly property var liveContext: Status.parseLiveContext(liveFile.text, now)
+  readonly property var pillState: Status.pillState({
+    now: now, running: runeliteRunning, snapshot: snapshot, vitals: currentVitals,
+    notices: service ? service.notices : null, live: liveContext, route: route, market: marketSignal
   })
+  readonly property var context: pillState.details
+  property string tab: "player"
+  readonly property var kindIcons: ({
+    absorption: "󰞀", doses: "󰂓", surge: "󱐋", hp: "󰋑", prayer: "󰕹", idle: "󰏦",
+    logout: "󰍃", herbs: "󰹦", market: "󰆼", dailies: "󰃯", gem: "󰇈"
+  })
+  readonly property var kindColors: ({
+    absorption: "#9cbfff", doses: "#c9abff", surge: "#ffce70", hp: "#ff899d", prayer: "#9edffb",
+    idle: "#f2c785", logout: "#ff96ab", herbs: "#adde82", market: "#ffd184", dailies: "#b8a4ff",
+    gem: Util.alpha(button.foreground, 0.75)
+  })
+
+  onMarketTradesChanged: {
+    var top = marketTrades.trades[0]
+    if (!top) return
+    if (bestTrade && top.seed !== bestTrade && !popupOpen) marketSignal = { total: top.total, at: Date.now() }
+    bestTrade = top.seed
+  }
 
   onSnapshotPathChanged: snapshot = null
   onPopupOpenChanged: {
     if (!popupOpen) return
     now = Date.now()
+    var first = pillState.readings.length ? pillState.readings[0].kind : ""
+    tab = first === "market" ? "saplings"
+      : first === "herbs" || first === "dailies" || !runeliteRunning ? "timers" : "player"
     refreshMarket()
   }
   onLiveVitalsPortChanged: {
@@ -87,6 +114,7 @@ BarWidget {
   function refreshStatus() {
     now = Date.now()
     if (snapshotPath) snapshotFile.reload()
+    if (livePath) liveFile.reread()
     clearVitalsRequest()
     if (liveVitalsPort > 0) fetchLiveVitals()
     Hyprland.refreshToplevels()
@@ -103,7 +131,7 @@ BarWidget {
 
   // Focus the last played RuneLite, else the open Bolt launcher, else start Bolt.
   function openGame() {
-    var target = Model.pickGame(hyprClients) || Model.pickLauncher(hyprClients)
+    var target = game || Model.pickLauncher(hyprClients)
     var command = Model.focusCommand(target ? target.address : "")
     if (command) Hyprland.dispatch(command)
     else Quickshell.execDetached(["bolt"])
@@ -147,12 +175,39 @@ BarWidget {
     return I18n.formatNumber(Math.ceil(eta / 60000))
   }
 
+  function duration(ms) {
+    var total = Math.ceil(ms / 60000)
+    return strings.t("status.duration").arg(I18n.formatNumber(Math.floor(total / 60))).arg(I18n.formatNumber(total % 60))
+  }
+
   function patchStatus(patch) {
     if (patch.state === "growing") return strings.t("status.patch.growing").arg(minutes(patch.eta))
     return strings.t("status.patch." + patch.state)
   }
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  // The optional companion rewrites this file each game tick. A missing,
+  // replaced or stale file is read again every second until it is fresh.
+  WatchedFile {
+    id: liveFile
+    path: root.livePath
+  }
+
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.livePath !== "" && !root.liveContext
+    onTriggered: liveFile.reread()
+  }
+
+  Timer {
+    interval: 1000
+    repeat: true
+    triggeredOnStart: true
+    running: !root.service && root.serviceReachable
+    onTriggered: root.service = root.bar.shell.serviceFor(root.moduleName)
+  }
 
   FileView {
     id: settingsStore
@@ -197,9 +252,10 @@ BarWidget {
   Timer {
     interval: 1000
     repeat: true
-    running: root.popupOpen || root.snapshotVitalsFresh || root.route.eta > 0
+    running: root.popupOpen || root.runeliteRunning || root.route.eta > 0 || root.marketSignal !== null
     onTriggered: {
       root.now = Date.now()
+      if (root.marketSignal && root.now - root.marketSignal.at >= Status.MARKET_SHOWN) root.marketSignal = null
       // Market.shouldFetch limits this to one request a minute.
       if (root.popupOpen) root.refreshMarket()
     }
@@ -258,36 +314,92 @@ BarWidget {
 
     Rectangle {
       id: pill
+      readonly property string tone: root.pillState.tone
+      readonly property color toneColor: tone === "danger" ? Commons.Color.urgent : Commons.Color.warning
       anchors.centerIn: parent
-      implicitWidth: readings.implicitWidth + 2 * Style.space(8)
+      implicitWidth: readings.implicitWidth + 2 * Style.space(tone === "quiet" ? 4 : 8)
       implicitHeight: readings.implicitHeight + Style.space(4)
       radius: height / 2
-      color: Util.alpha(button.foreground, 0.10)
-      border.color: Util.alpha(button.foreground, 0.22)
+      clip: true
+      color: tone === "danger" || tone === "hot" ? Util.alpha(toneColor, 0.26)
+        : Util.alpha(button.foreground, tone === "quiet" ? 0.04 : 0.10)
+      border.color: tone === "danger" || tone === "hot" ? Util.alpha(toneColor, 0.6)
+        : Util.alpha(button.foreground, tone === "quiet" ? 0 : 0.22)
       rotation: button.vertical ? -90 : 0
       scale: button.pressScale
+
+      Behavior on implicitWidth { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
+      Behavior on color { ColorAnimation { duration: Style.duration(200) } }
+      Behavior on border.color { ColorAnimation { duration: Style.duration(200) } }
 
       Row {
         id: readings
         anchors.centerIn: parent
-        spacing: Style.space(8)
+        spacing: Style.space(9)
 
-        Reading {
-          text: root.herbLabel
-          color: root.herbsReady ? root.vitalColors.green
-            : Status.timerHighlighted(root.route) ? Commons.Color.warning : button.foreground
-        }
+        Repeater {
+          model: root.pillState.readings.length ? root.pillState.readings : [{ kind: "gem", value: "" }]
 
-        Reading {
-          visible: root.currentVitals?.hp != null
-          text: "󰋑 " + (root.currentVitals?.hp ? I18n.formatNumber(root.currentVitals.hp.current) : "")
-          color: root.vitalColors[Status.healthTone(root.currentVitals?.hp)] ?? button.foreground
-        }
+          Row {
+            required property var modelData
+            spacing: Style.space(4)
 
-        Reading {
-          visible: root.currentVitals?.prayer != null
-          text: "󰕹 " + (root.currentVitals?.prayer ? I18n.formatNumber(root.currentVitals.prayer.current) : "")
-          color: root.vitalColors[Status.prayerTone(root.currentVitals?.prayer)] ?? button.foreground
+            Item {
+              id: badge
+              readonly property real ring: modelData.progress !== undefined ? 1 : 0
+              anchors.verticalCenter: parent.verticalCenter
+              width: ring ? height : icon.implicitWidth
+              height: icon.implicitHeight * (1 + 0.25 * ring)
+
+              Rectangle {
+                visible: badge.ring > 0
+                anchors.fill: parent
+                radius: width / 2
+                color: "transparent"
+                border.width: Style.space(2)
+                border.color: Util.alpha(root.kindColors[modelData.kind], 0.25)
+              }
+
+              Shape {
+                visible: badge.ring > 0
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+
+                ShapePath {
+                  strokeWidth: Style.space(2)
+                  strokeColor: root.kindColors[modelData.kind]
+                  fillColor: "transparent"
+                  capStyle: ShapePath.RoundCap
+                  PathAngleArc {
+                    centerX: badge.width / 2
+                    centerY: badge.height / 2
+                    radiusX: (badge.width - Style.space(2)) / 2
+                    radiusY: radiusX
+                    startAngle: -90
+                    sweepAngle: 360 * (modelData.progress ?? 0)
+                    Behavior on sweepAngle { NumberAnimation { duration: Style.duration(400); easing.type: Easing.OutCubic } }
+                  }
+                }
+              }
+
+              Reading {
+                id: icon
+                anchors.centerIn: parent
+                text: root.kindIcons[modelData.kind]
+                color: root.kindColors[modelData.kind]
+                font.pixelSize: button.fontSize * (1 - 0.25 * badge.ring)
+              }
+            }
+
+            Reading {
+              visible: modelData.value !== ""
+              anchors.verticalCenter: parent.verticalCenter
+              text: modelData.value
+              color: button.foreground
+              font.bold: true
+              font.features: { "tnum": 1 }
+            }
+          }
         }
       }
     }
@@ -300,101 +412,260 @@ BarWidget {
     owner: root
     open: root.popupOpen
     contentWidth: popup.fittedContentWidth(Style.space(402))
-    contentHeight: popup.fittedContentHeight(details.implicitHeight)
+    contentHeight: popup.fittedContentHeight(body.implicitHeight)
 
     Column {
-      id: details
+      id: body
       width: parent.width
-      spacing: Style.space(8)
+      spacing: Style.space(10)
 
-      Column {
-        id: marketSection
+      ButtonGroup {
+        focusable: false
+        options: [
+          { value: "player", label: strings.t("tab.player") },
+          { value: "timers", label: strings.t("tab.timers") },
+          { value: "saplings", label: strings.t("tab.saplings") }
+        ]
+        value: root.tab
+        onChanged: function(value) { root.tab = value }
+      }
+
+      // Every tab gets the tallest tab's height: a mapped Wayland popup can
+      // keep its old frame when its content resizes.
+      Item {
         width: parent.width
-        spacing: Style.space(2)
-        // A mapped Wayland popup can keep its loading frame if the results resize it.
-        readonly property int rowGap: Style.space(8)
-        height: Math.max(implicitHeight, marketTitle.implicitHeight * (2 + 3 * Market.TOP_TRADES)
-          + spacing * (Market.TOP_TRADES + 1) + rowGap * (Market.TOP_TRADES - 1))
+        height: Math.max(playerTab.implicitHeight, timersTab.implicitHeight, marketSection.height)
 
-        DetailText {
-          id: marketTitle
-          text: strings.t("market.title")
-          opacity: 0.7
-        }
+        Column {
+          id: playerTab
+          width: parent.width
+          spacing: Style.space(4)
+          visible: root.tab === "player"
 
-        Repeater {
-          model: root.popupOpen ? root.marketTrades.trades : []
-          Column {
-            required property var modelData
-            required property int index
-            width: marketSection.width
-            topPadding: index ? marketSection.rowGap : 0
+          DetailRow {
+            visible: !!root.currentVitals?.hp
+            kind: "hp"
+            label: strings.t("player.hp")
+            value: root.points(root.currentVitals?.hp)
+          }
 
-            DetailText {
-              text: strings.t("market.rank").arg(I18n.formatNumber(index + 1)).arg(modelData.seed).arg(modelData.sapling)
-              font.bold: true
-            }
+          DetailRow {
+            visible: !!root.currentVitals?.prayer
+            kind: "prayer"
+            label: strings.t("player.prayer")
+            value: root.points(root.currentVitals?.prayer)
+          }
 
-            DetailText {
-              text: strings.t("market.prices").arg(root.gp(modelData.buy)).arg(root.gp(modelData.sell))
-            }
+          DetailRow {
+            visible: root.context.nmz === true && (root.context.absorption !== null || root.context.lowAbsorption)
+            kind: "absorption"
+            label: strings.t("player.absorption")
+            value: root.context.absorption !== null ? I18n.formatNumber(root.context.absorption)
+              : strings.t("player.below").arg(I18n.formatNumber(root.context.threshold))
+            valueColor: root.context.lowAbsorption ? root.kindColors.hp : root.kindColors.absorption
+          }
 
-            DetailText {
-              text: strings.t("market.profit").arg(root.gp(modelData.quantity))
-                .arg(root.gp(modelData.each)).arg(root.gp(modelData.total))
-              color: root.vitalColors.green
-            }
+          DetailRow {
+            visible: root.context.nmz === true && root.context.doses !== null
+            kind: "doses"
+            label: strings.t("player.doses")
+            value: strings.t("player.dosesLeft").arg(I18n.formatNumber(root.context.doses ?? 0))
+            valueColor: root.kindColors.doses
+          }
+
+          DetailRow {
+            visible: root.context.surge
+            kind: "surge"
+            label: strings.t("player.surge")
+            value: strings.t("player.surgeSpawned")
+            valueColor: root.kindColors.surge
+          }
+
+          DetailRow {
+            visible: root.context.idleMs !== null
+            kind: "idle"
+            label: strings.t("player.idle")
+            value: Status.clock(Math.floor((root.context.idleMs ?? 0) / 1000))
+          }
+
+          DetailRow {
+            visible: root.context.logoutMs !== null
+            kind: "logout"
+            label: strings.t("player.logout")
+            value: Status.clock(Math.ceil((root.context.logoutMs ?? 0) / 1000))
+            valueColor: root.context.logoutMs <= Status.LOGOUT_SHOWN ? root.kindColors.hp : Commons.Color.popups.text
+          }
+
+          DetailText {
+            visible: !root.snapshotPath || !root.snapshot || (root.runeliteRunning && !root.liveVitalsPort && !root.snapshotVitalsFresh)
+            text: !root.snapshotPath ? strings.t("status.configure")
+              : !root.snapshot ? strings.t("status.waiting")
+              : strings.t("status.stale")
+          }
+
+          DetailText {
+            visible: root.runeliteRunning && root.liveVitalsPort > 0 && !root.liveVitals
+            text: strings.t("status.liveVitalsUnavailable")
+          }
+
+          DetailText {
+            visible: !root.runeliteRunning
+            text: strings.t("player.closed")
           }
         }
 
-        DetailText {
-          text: root.marketStatus()
-          opacity: 0.7
+        Column {
+          id: timersTab
+          width: parent.width
+          spacing: Style.space(4)
+          visible: root.tab === "timers"
+
+          DetailText {
+            visible: root.snapshotPath !== "" && !root.herbPatches.length
+            text: strings.t("status.configureRoute")
+          }
+
+          DetailRow {
+            visible: root.route.rows.length > 0
+            kind: "herbs"
+            label: strings.t("timers.herbs").arg(I18n.formatNumber(root.route.rows.length))
+            value: root.route.needsCheck ? strings.t("status.patch.unknown")
+              : Status.routeReady(root.route) ? strings.t("status.patch.ready")
+              : strings.t("status.patch.growing").arg(root.minutes(root.route.eta))
+            valueColor: Status.routeReady(root.route) ? root.kindColors.herbs : Commons.Color.popups.text
+          }
+
+          Repeater {
+            model: root.popupOpen ? root.route.rows : []
+            DetailText {
+              required property var modelData
+              text: strings.t("status.patchRow").arg(modelData.name).arg(root.patchStatus(modelData))
+              opacity: 0.7
+            }
+          }
+
+          Repeater {
+            model: root.popupOpen && root.context.dailies ? root.context.dailies.list : []
+            DetailRow {
+              required property var modelData
+              kind: "dailies"
+              label: strings.t("daily." + modelData.key)
+              value: modelData.left === null ? strings.t("timers.ready")
+                : strings.t("timers.available").arg(I18n.formatNumber(modelData.left))
+            }
+          }
+
+          DetailText {
+            visible: !!root.context.dailies && !root.context.dailies.list.length
+            text: strings.t("timers.claimed")
+            opacity: 0.7
+          }
+
+          DetailRow {
+            visible: !!root.context.dailies
+            kind: "idle"
+            label: strings.t("timers.reset")
+            value: root.context.dailies ? root.duration(root.context.dailies.resetIn) : ""
+          }
+
+          DetailText {
+            visible: !!root.context.dailies && root.context.dailies.stale
+            text: strings.t("timers.stale")
+            opacity: 0.7
+          }
+        }
+
+        Column {
+          id: marketSection
+          width: parent.width
+          spacing: Style.space(2)
+          visible: root.tab === "saplings"
+          readonly property int rowGap: Style.space(8)
+          height: Math.max(implicitHeight, marketTitle.implicitHeight * (2 + 3 * Market.TOP_TRADES)
+            + spacing * (Market.TOP_TRADES + 1) + rowGap * (Market.TOP_TRADES - 1))
+
+          DetailText {
+            id: marketTitle
+            text: strings.t("market.title")
+            opacity: 0.7
+          }
+
+          Repeater {
+            model: root.popupOpen ? root.marketTrades.trades : []
+            Column {
+              required property var modelData
+              required property int index
+              width: marketSection.width
+              topPadding: index ? marketSection.rowGap : 0
+
+              DetailText {
+                text: strings.t("market.rank").arg(I18n.formatNumber(index + 1)).arg(modelData.seed).arg(modelData.sapling)
+                font.bold: true
+              }
+
+              DetailText {
+                text: strings.t("market.prices").arg(root.gp(modelData.buy)).arg(root.gp(modelData.sell))
+              }
+
+              DetailText {
+                text: strings.t("market.profit").arg(root.gp(modelData.quantity))
+                  .arg(root.gp(modelData.each)).arg(root.gp(modelData.total))
+                color: root.kindColors.herbs
+              }
+            }
+          }
+
+          DetailText {
+            text: root.marketStatus()
+            opacity: 0.7
+          }
         }
       }
+    }
+  }
 
-      Rectangle {
-        width: parent.width
-        height: 1
-        color: Util.alpha(Commons.Color.popups.text, 0.18)
-      }
+  component DetailRow: Item {
+    property string kind: ""
+    property string label: ""
+    property string value: ""
+    property color valueColor: Commons.Color.popups.text
+    width: parent.width
+    implicitHeight: Math.max(rowLabel.implicitHeight, Style.space(26))
 
-      DetailText {
-        visible: root.currentVitals !== null
-        text: root.vitals
-        font.bold: true
-      }
+    Text {
+      id: rowIcon
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(24)
+      text: root.kindIcons[parent.kind]
+      color: root.kindColors[parent.kind]
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+    }
 
-      DetailText {
-        visible: !root.snapshotPath || !root.snapshot || (root.runeliteRunning && !root.liveVitalsPort && !root.snapshotVitalsFresh)
-        text: !root.snapshotPath ? strings.t("status.configure")
-          : !root.snapshot ? strings.t("status.waiting")
-          : strings.t("status.stale")
-      }
+    Text {
+      id: rowLabel
+      anchors.left: rowIcon.right
+      anchors.right: rowValue.left
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      elide: Text.ElideRight
+      textFormat: Text.PlainText
+      text: parent.label
+      color: Commons.Color.popups.text
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+    }
 
-      DetailText {
-        visible: root.runeliteRunning && root.liveVitalsPort > 0 && !root.liveVitals
-        text: strings.t("status.liveVitalsUnavailable")
-      }
-
-      DetailText {
-        visible: root.snapshotPath !== "" && !root.herbPatches.length
-        text: strings.t("status.configureRoute")
-      }
-
-      DetailText {
-        visible: root.route.rows.length > 0
-        text: root.timerSummary
-        font.bold: true
-      }
-
-      Repeater {
-        model: root.popupOpen ? root.route.rows : []
-        DetailText {
-          required property var modelData
-          text: strings.t("status.patchRow").arg(modelData.name).arg(root.patchStatus(modelData))
-        }
-      }
+    Text {
+      id: rowValue
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: parent.value
+      color: parent.valueColor
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+      font.features: { "tnum": 1 }
     }
   }
 

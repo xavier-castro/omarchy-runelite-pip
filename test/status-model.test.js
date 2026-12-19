@@ -112,13 +112,6 @@ test('HP color changes exactly at 50 and 28 current points', () => {
   assert.equal(status.healthTone(null), '');
 });
 
-test('Prayer warns below 13 current points, including zero', () => {
-  assert.equal(status.prayerTone({ current: 13 }), '');
-  assert.equal(status.prayerTone({ current: 12 }), 'yellow');
-  assert.equal(status.prayerTone({ current: 0 }), 'yellow');
-  assert.equal(status.prayerTone(null), '');
-});
-
 test('a route is ready only when every location is ready', () => {
   const data = snapshot([
     patch('First', 'HARVESTABLE'),
@@ -179,4 +172,166 @@ test('invalid saved settings cannot bypass validation', () => {
   assert.equal(saved.snapshotPath, '');
   assert.equal(saved.liveVitalsPort, 0);
   assert.equal(saved.herbPatches.length, 0);
+});
+
+const second = 1000;
+const points = (current, maximum) => ({ current, maximum });
+const export2 = (fields, lastUpdated = after(0)) => status.parseSnapshot(JSON.stringify({
+  schemaVersion: 2, lastUpdated, vitals: { currentHitpoints: 1, maxHitpoints: 99, currentPrayer: 74, maxPrayer: 74 },
+  ...fields,
+}));
+const nmzExport = (inventory) => export2({
+  location: { instanced: true, regionId: 9033, plane: 0, x: 2272, y: 4680 }, inventory,
+});
+const liveUpdate = (changes) => ({
+  version: 1, tickTs: now - 200, combat: false, idleMs: 0, logoutMs: 300 * second,
+  nmz: false, absorption: null, doses: null, surgeAt: null, ...changes,
+});
+const live = (changes) => status.parseLiveContext(JSON.stringify(liveUpdate(changes)), now);
+const pill = (input) => {
+  const state = status.pillState({ now, running: true, route: status.summarizeRoute(null, [], now), ...input });
+  return { ...state, shown: Array.from(state.readings, (r) => `${r.kind}:${r.value}`) };
+};
+
+test('the snapshot marks Nightmare Zone by its instanced template region', () => {
+  assert.equal(nmzExport([]).nmz, true);
+  assert.equal(export2({ location: { instanced: false, regionId: 9033 } }).nmz, false);
+  assert.equal(export2({ location: { instanced: true, regionId: 9034 } }).nmz, false);
+  assert.equal(export2({}).nmz, null);
+});
+
+test('absorption doses add up across potions and an export without inventory stays unknown', () => {
+  const inventory = [
+    { name: 'Absorption (4)', quantity: 1 }, { name: 'Absorption (1)', quantity: 1 },
+    { name: 'Absorption (3)', quantity: 1 }, { name: 'Super ranging (4)', quantity: 1 }, { name: null },
+  ];
+  assert.equal(nmzExport(inventory).doses, 8);
+  assert.equal(nmzExport([{ name: 'Overload (4)', quantity: 1 }]).doses, 0);
+  assert.equal(export2({}).doses, null);
+});
+
+test('dailies show what is claimable and reset at midnight UTC', () => {
+  const dailies = {
+    herbBoxes: { unlocked: true, claimed: false, claimedCount: 5, max: 15 },
+    battlestaves: { unlocked: true, claimed: false },
+    sand: { unlocked: true, claimed: true },
+    bonemeal: { unlocked: true, claimed: false, claimedCount: 13, max: 13 },
+    dynamite: { unlocked: false, claimed: false },
+    bogus: { unlocked: true, claimed: false },
+  };
+  const today = JSON.parse(JSON.stringify(status.dailyStatus(export2({ dailies }), now)));
+  assert.deepEqual(today.list.map((d) => [d.key, d.left]), [['herbBoxes', 10], ['battlestaves', null]]);
+  assert.equal(today.stale, false);
+  assert.equal(today.resetIn, 2 * 60 * minute);
+  const yesterday = JSON.parse(JSON.stringify(status.dailyStatus(export2({ dailies }, '2026-12-08T23:00:00Z'), now)));
+  assert.equal(yesterday.stale, true);
+  assert.deepEqual(yesterday.list.map((d) => [d.key, d.left]),
+    [['herbBoxes', 15], ['battlestaves', null], ['sand', null], ['bonemeal', 13]]);
+  assert.equal(status.dailyStatus(export2({}), now), null);
+});
+
+test('the live context path needs a numeric RuneLite pid', () => {
+  assert.equal(status.livePath('/run/user/1000', 4242), '/run/user/1000/runelite-pip-4242.json');
+  assert.equal(status.livePath('/run/user/1000/', 4242), '/run/user/1000/runelite-pip-4242.json');
+  for (const [dir, pid] of [['/run/user/1000', 0], ['/run/user/1000', '4242'], ['/run/user/1000', 1.5], ['', 4242], ['run', 4242]])
+    assert.equal(status.livePath(dir, pid), '');
+});
+
+test('a live context update is used only while fresh and valid in every field', () => {
+  assert.equal(live({}).logoutMs, 300 * second);
+  assert.equal(live({ logoutMs: null, combat: true }).logoutMs, null);
+  for (const changes of [
+    { version: 2 }, { tickTs: now - 5001 }, { tickTs: now + 1 }, { combat: 'true' }, { idleMs: -1 },
+    { idleMs: 1.5 }, { absorption: 1001 }, { doses: 113 }, { surgeAt: 'now' }, { logoutMs: undefined },
+  ]) assert.equal(live(changes), null, JSON.stringify(changes));
+  assert.equal(status.parseLiveContext('{', now), null);
+});
+
+test('live prayer state is kept only when the feed reports it', () => {
+  const data = { ok: true, loggedIn: true, tickTs: now, hp: 99, hpMax: 99, prayer: 65, prayerMax: 77 };
+  assert.equal(status.parseLiveVitals(JSON.stringify({ ...data, praying: true }), now).praying, true);
+  assert.equal(status.parseLiveVitals(JSON.stringify(data), now).praying, null);
+});
+
+test('without a companion, NMZ shows absorption doses and keeps 1 HP quiet', () => {
+  const state = pill({ snapshot: nmzExport([{ name: 'Absorption (4)' }, { name: 'Absorption (2)' }]),
+    vitals: { hp: points(1, 99), prayer: points(74, 74), praying: false } });
+  assert.deepEqual(state.shown, ['doses:6']);
+  assert.equal(state.tone, '');
+});
+
+test('a low absorption notice outranks a Power surge and shows only the threshold', () => {
+  const state = pill({ snapshot: nmzExport([{ name: 'Absorption (4)' }]),
+    notices: { absorption: now - 10 * second, threshold: 50, surge: now - 5 * second } });
+  assert.deepEqual(state.shown, ['absorption:<50', 'surge:']);
+  assert.equal(state.tone, 'danger');
+});
+
+test('a Power surge drop shows briefly, then gives way', () => {
+  const snapshot = nmzExport([{ name: 'Absorption (4)' }]);
+  assert.deepEqual(pill({ snapshot, notices: { surge: now - 29 * second } }).shown, ['surge:', 'doses:4']);
+  assert.equal(pill({ snapshot, notices: { surge: now - 29 * second } }).tone, 'hot');
+  assert.deepEqual(pill({ snapshot, notices: { surge: now - 30 * second } }).shown, ['doses:4']);
+});
+
+test('live absorption replaces the notice and turns low below the named threshold', () => {
+  const notices = { absorption: now - minute, threshold: 50 };
+  assert.deepEqual(pill({ notices, live: live({ nmz: true, combat: true, absorption: 842, doses: 3, logoutMs: null }) }).shown,
+    ['absorption:842', 'doses:3']);
+  const low = pill({ notices, live: live({ nmz: true, combat: true, absorption: 42, doses: 3, logoutMs: null, surgeAt: now - second }) });
+  assert.deepEqual(low.shown, ['absorption:42', 'surge:']);
+  assert.equal(low.tone, 'danger');
+});
+
+test('combat shows HP and Prayer, falling back to HP loss or active prayer', () => {
+  const vitals = { hp: points(72, 99), prayer: points(34, 74), praying: true };
+  assert.deepEqual(pill({ vitals }).shown, ['hp:72', 'prayer:34']);
+  assert.deepEqual(pill({ vitals: { ...vitals, hp: points(99, 99) } }).shown, ['hp:99', 'prayer:34']);
+  assert.deepEqual(pill({ vitals: { ...vitals, praying: false } }).shown, ['hp:72']);
+  assert.equal(pill({ vitals: { ...vitals, hp: points(20, 99) } }).tone, 'danger');
+  assert.deepEqual(pill({ vitals: { hp: points(99, 99), prayer: points(74, 74), praying: false } }).shown, []);
+  assert.deepEqual(pill({ vitals, live: live({ combat: false }) }).shown, []);
+});
+
+test('an idle notice shows the time since it alone, and the logout warning takes over', () => {
+  const vitals = { hp: points(72, 99), prayer: points(74, 74), praying: false };
+  const idle = pill({ vitals, notices: { idle: now - 134 * second } });
+  assert.deepEqual(idle.shown, ['idle:2:14']);
+  assert.equal(idle.readings[0].progress, 134 / 300);
+  const logout = pill({ notices: { idle: now - 280 * second, logout: now - 5 * second } });
+  assert.deepEqual(logout.shown, ['logout:0:15']);
+  assert.equal(logout.tone, 'danger');
+  assert.deepEqual(pill({ notices: { logout: now - 20 * second } }).shown, []);
+});
+
+test('live idle time counts from the tick and the countdown appears in the last minute', () => {
+  assert.deepEqual(pill({ live: live({ idleMs: 59 * second }) }).shown, []);
+  assert.deepEqual(pill({ live: live({ idleMs: 134 * second, logoutMs: 166 * second }) }).shown, ['idle:2:14']);
+  const logout = pill({ live: live({ idleMs: 255 * second, logoutMs: 45 * second }) });
+  assert.deepEqual(logout.shown, ['logout:0:45']);
+  assert.ok(Math.abs(logout.readings[0].progress - 44.8 / 60) < 1e-9);
+  assert.deepEqual(pill({ live: live({ idleMs: 255 * second, logoutMs: null, combat: true }) }).shown, []);
+});
+
+test('stale live context and a closed client clear game readings but keep herbs', () => {
+  const data = snapshot([patch('Catherby herb', 'HARVESTABLE')]);
+  const route = status.summarizeRoute(data.herbs, ['Catherby herb'], now);
+  const old = { ...live({ combat: true, absorption: 10, nmz: true, logoutMs: null }), tickTs: now - 5001 };
+  assert.deepEqual(pill({ route, live: old }).shown, ['herbs:']);
+  assert.deepEqual(pill({ route, running: false, notices: { idle: now - minute },
+    vitals: { hp: points(10, 99), prayer: points(1, 74) } }).shown, ['herbs:']);
+});
+
+test('when quiet, ready herbs, a new best trade and dailies fill the pill, else the gem shows', () => {
+  const dailies = { herbBoxes: { unlocked: true, claimed: false, claimedCount: 0, max: 15 },
+    battlestaves: { unlocked: true, claimed: false } };
+  const data = { ...export2({ dailies }), herbs: snapshot([patch('A', 'GROWING', after(4))]).herbs };
+  const route = status.summarizeRoute(data.herbs, ['A'], now);
+  assert.deepEqual(pill({ snapshot: data, route }).shown, ['herbs:4m', 'dailies:2']);
+  assert.deepEqual(pill({ snapshot: data, route, market: { total: 145800, at: now - second } }).shown,
+    ['herbs:4m', 'market:146k']);
+  assert.deepEqual(pill({ snapshot: data, market: { total: 145800, at: now - 30 * second } }).shown, ['dailies:2']);
+  const quiet = pill({ snapshot: export2({}) });
+  assert.deepEqual(quiet.shown, []);
+  assert.equal(quiet.tone, 'quiet');
 });

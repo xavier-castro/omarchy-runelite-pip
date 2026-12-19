@@ -49,16 +49,20 @@ Item {
   readonly property var game: Model.pickGame(hyprClients)
   readonly property bool wanted: Model.shouldShow(game, hyprMonitors)
 
-  // RuneLite's Idle Notifier reported the character idle, and RuneLite has not
-  // been focused since. Playing again means focusing it (clicking the PiP does),
-  // and the Notifier only speaks while the client is unfocused.
-  property bool idle: false
+  // RuneLite notices (Model.readNotice) received since the client last had
+  // focus, read by the bar widget. RuneLite only notifies while unfocused, so
+  // focusing it (clicking the PiP does) means the player has seen the game.
+  // Logging out or closing RuneLite clears them too.
+  property var notices: ({})
+  readonly property bool idle: !!notices.idle
   readonly property bool watching: game !== null
   readonly property bool gameFocused: game !== null && game.focusHistoryID === 0
-  onGameFocusedChanged: { if (gameFocused) idle = false }
+  readonly property bool loggedIn: Model.isLoggedIn(game)
+  onGameFocusedChanged: { if (gameFocused) notices = ({}) }
+  onLoggedInChanged: { if (!loggedIn) notices = ({}) }
   onWatchingChanged: {
-    notices.running = watching
-    if (!watching) idle = false
+    noticeMonitor.running = watching
+    if (!watching) notices = ({})
   }
 
   // The window keeps the last game while it fades out, after `game` is gone.
@@ -137,17 +141,18 @@ Item {
     onTriggered: Hyprland.refreshToplevels()
   }
 
-  // Idle Notifier's only output is a desktop notification, so listen for those
-  // while RuneLite is open. Every notification is read in memory and dropped
-  // unless it is RuneLite's idle message.
+  // Idle Notifier and the Nightmare Zone plugin speak only through desktop
+  // notifications, so listen for those while RuneLite is open. Every
+  // notification is read in memory and dropped unless it is one of RuneLite's
+  // idle, logout, absorption or Power surge messages.
   Process {
-    id: notices
+    id: noticeMonitor
     command: ["dbus-monitor", "--session",
       "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"]
     stdout: SplitParser {
       onRead: line => {
-        var notice = noticeParser.feed(line)
-        if (notice && !root.gameFocused && Model.isIdleNotice(notice)) root.idle = true
+        var read = Model.readNotice(noticeParser.feed(line))
+        if (read && !root.gameFocused) root.notices = Model.addNotice(root.notices, read, Date.now())
       }
     }
     onExited: respawn.restart()
@@ -156,7 +161,7 @@ Item {
   Timer {
     id: respawn
     interval: 5000
-    onTriggered: notices.running = root.watching
+    onTriggered: noticeMonitor.running = root.watching
   }
 
   Timer {
@@ -170,7 +175,7 @@ Item {
   }
 
   Component.onCompleted: {
-    notices.running = watching
+    noticeMonitor.running = watching
     refresh.start()
   }
 }

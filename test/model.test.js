@@ -238,21 +238,47 @@ test('bad stored state falls back to the default (null)', () => {
 
 const notice = (props) => ({ appName: 'notify-send', summary: 'RuneLite - Cncko', body: 'You are now idle!', ...props });
 
+const kind = (props) => Model.readNotice(notice(props))?.kind ?? null;
+
 test('RuneLite\'s idle notification is an idle notice', () => {
-  assert.equal(Model.isIdleNotice(notice({})), true);
-  assert.equal(Model.isIdleNotice(notice({ summary: 'RuneLite' })), true);
-  assert.equal(Model.isIdleNotice(notice({ body: '[Cncko] is now idle!' })), true);
-  assert.equal(Model.isIdleNotice(notice({ appName: 'RuneLite', summary: '' })), true);
+  assert.equal(kind({}), 'idle');
+  assert.equal(kind({ summary: 'RuneLite' }), 'idle');
+  assert.equal(kind({ body: '[Cncko] is now idle!' }), 'idle');
+  assert.equal(kind({ appName: 'RuneLite', summary: '' }), 'idle');
 });
 
-test('other RuneLite notifications and other apps are not idle notices', () => {
-  for (const body of ['You are about to log out from idling too long!', 'You have stopped moving!',
-    'Your hitpoints are low', 'Your Prayer level is low', ''])
-    assert.equal(Model.isIdleNotice(notice({ body })), false, body);
-  assert.equal(Model.isIdleNotice(notice({ summary: 'Firefox' })), false);
-  assert.equal(Model.isIdleNotice(notice({ summary: 'Not RuneLite' })), false);
+test('idle logout, Power surge and low absorption notices are read with the absorption threshold', () => {
+  assert.equal(kind({ body: 'You are about to log out from idling too long!' }), 'logout');
+  assert.equal(kind({ body: 'A power-up has spawned: Power surge' }), 'surge');
+  assert.deepEqual({ ...Model.readNotice(notice({ body: 'Absorption points below: 50' })) },
+    { kind: 'absorption', threshold: 50 });
+  assert.equal(Model.readNotice(notice({ body: 'Absorption points below: 200' })).threshold, 200);
+});
+
+test('other RuneLite notifications and other apps are not read', () => {
+  for (const body of ['You have stopped moving!', 'Your hitpoints are low', 'Your Prayer level is low',
+    'A power-up has spawned: Zapper', 'A power-up has spawned: Recurrent damage', 'Absorption points below:', ''])
+    assert.equal(kind({ body }), null, body);
+  assert.equal(kind({ summary: 'Firefox' }), null);
+  assert.equal(kind({ summary: 'Not RuneLite' }), null);
+  assert.equal(kind({ appName: 'Slack', summary: 'Alice', body: 'A power-up has spawned: Power surge' }), null);
   for (const value of [null, undefined, {}])
-    assert.equal(Model.isIdleNotice(value), false);
+    assert.equal(Model.readNotice(value), null);
+});
+
+test('a new notice keeps the others and records its arrival', () => {
+  const idle = Model.addNotice({}, { kind: 'idle' }, 1000);
+  const low = Model.addNotice(idle, { kind: 'absorption', threshold: 50 }, 2000);
+  assert.deepEqual({ ...idle }, { idle: 1000 });
+  assert.deepEqual({ ...low }, { idle: 1000, absorption: 2000, threshold: 50 });
+  assert.deepEqual({ ...Model.addNotice(low, { kind: 'idle' }, 3000) }, { idle: 3000, absorption: 2000, threshold: 50 });
+});
+
+test('the title tells a logged-in client from the login screen', () => {
+  const game = client({ class: 'net-runelite-client-RuneLite', title: 'RuneLite - Cncko' });
+  assert.equal(Model.isLoggedIn(game), true);
+  assert.equal(Model.isLoggedIn({ ...game, title: 'RuneLite' }), false);
+  assert.equal(Model.isLoggedIn(null), false);
 });
 
 // What `dbus-monitor` prints for one Notify call, as lines.
@@ -293,7 +319,7 @@ test('the parser ignores hint strings after the body and reads each call once', 
     ...notifyCall('Slack', 'Alice', 'lunch?', ['      string "default"', '      string "Open"']),
   ]);
   assert.deepEqual(found.map((n) => n.body), ['You are now idle!', 'lunch?']);
-  assert.deepEqual(found.map(Model.isIdleNotice), [true, false]);
+  assert.deepEqual(found.map((n) => Model.readNotice(n)?.kind ?? null), ['idle', null]);
 });
 
 test('the parser takes no strings outside a Notify call and drops a split string', () => {

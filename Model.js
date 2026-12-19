@@ -204,19 +204,46 @@ function focusCommand(address) {
   return 'hl.dsp.focus({ window = "address:' + value + '" })'
 }
 
-// RuneLite's Idle Notifier is the only source of "the character went idle", and
-// it reports through a desktop notification (notify-send on Linux): the title is
-// "RuneLite" or "RuneLite - <character>" and the body "You are now idle!". Other
-// idle messages ("about to log out", "stopped moving") do not say "now idle".
+// RuneLite reports through desktop notifications (notify-send on Linux) titled
+// "RuneLite" or "RuneLite - <character>". Idle Notifier sends "You are now
+// idle!" and, about 20 seconds before an idle logout, "You are about to log
+// out from idling too long!". The Nightmare Zone plugin sends "Absorption
+// points below: <its threshold>" and "A power-up has spawned: Power surge".
 var NOTICE_SOURCE = /^runelite\b/i
-var IDLE_BODY = /\bnow idle\b/i
+var NOTICES = [
+  { kind: "idle", body: /\bnow idle\b/i },
+  { kind: "logout", body: /\babout to log out from idling\b/i },
+  { kind: "surge", body: /\bpower-up has spawned: power surge\b/i },
+  { kind: "absorption", body: /\babsorption points below: (\d{1,4})\b/i }
+]
 
-// { appName, summary, body } of a desktop notification -> true for RuneLite's
-// idle message.
-function isIdleNotice(notice) {
-  if (!notice) return false
-  return (NOTICE_SOURCE.test(String(notice.appName || "")) || NOTICE_SOURCE.test(String(notice.summary || "")))
-    && IDLE_BODY.test(String(notice.body || ""))
+// { appName, summary, body } of a desktop notification -> { kind, threshold? }
+// for the RuneLite notices above, otherwise null.
+function readNotice(notice) {
+  if (!notice) return null
+  if (!NOTICE_SOURCE.test(String(notice.appName || "")) && !NOTICE_SOURCE.test(String(notice.summary || ""))) return null
+  var body = String(notice.body || "")
+  for (var i = 0; i < NOTICES.length; i++) {
+    var match = NOTICES[i].body.exec(body)
+    if (match) return match[1] ? { kind: NOTICES[i].kind, threshold: Number(match[1]) } : { kind: NOTICES[i].kind }
+  }
+  return null
+}
+
+// Notices received since RuneLite last had focus: { idle, logout, surge,
+// absorption } map to when each arrived, and threshold is the absorption
+// level the last warning named.
+function addNotice(notices, read, now) {
+  var next = {}
+  for (var key in notices) next[key] = notices[key]
+  next[read.kind] = now
+  if (read.threshold !== undefined) next.threshold = read.threshold
+  return next
+}
+
+// RuneLite adds the character name to its title while logged in.
+function isLoggedIn(client) {
+  return isGame(client) && / - .+$/.test(String(client.title))
 }
 
 // Reads `dbus-monitor` output one line at a time. A Notify call lists its

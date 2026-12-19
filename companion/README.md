@@ -1,0 +1,62 @@
+# PiP Companion (RuneLite plugin)
+
+An optional RuneLite plugin that feeds the RuneLite PiP OSRS status pill. It reads game state through the public RuneLite plugin API and writes it to one private local file. It sends nothing over the network, sends no game input, and never touches RuneLite profiles. It is off by default.
+
+## Output
+
+While you are logged in, the plugin replaces this file every game tick:
+
+```
+$XDG_RUNTIME_DIR/runelite-pip-<RuneLite Java PID>.json
+```
+
+The write happens on a background thread. The plugin writes a `0600` temp file next to the target, then renames it over the target atomically, so a reader never sees a partial file. The file is removed on logout, on world hop, on connection loss, and when the plugin stops. If `XDG_RUNTIME_DIR` is unset, the plugin writes nothing.
+
+```json
+{"version":1,"tickTs":1766100000000,"combat":false,"idleMs":2000,"logoutMs":298000,"nmz":true,"absorption":640,"doses":8,"surgeAt":null}
+```
+
+| Field | Meaning | Source |
+| --- | --- | --- |
+| `tickTs` | Wall clock at the tick, epoch ms | `GameTick` |
+| `combat` | A hitsplat landed on you, or one of yours landed, within the last 8 ticks. Also true while you target an NPC that has an `Attack` option and targets you back | `HitsplatApplied`, `Actor.getInteracting` |
+| `idleMs` | Time since the last keyboard or mouse input | `min(getKeyboardIdleTicks, getMouseIdleTicks) * 20` |
+| `logoutMs` | Time left before the client's idle logout. `null` in combat | `(getIdleTimeout - idle ticks) * 20` |
+| `nmz` | Inside Nightmare Zone: plane above 0 and map regions exactly `[9033]` | same check as the built-in NMZ plugin |
+| `absorption` | Absorption points, 0 to 1000. `null` outside NMZ | varbit 3956 |
+| `doses` | Absorption doses in the inventory, 0 to 112. `null` outside NMZ or when the inventory is not loaded | items 11734 to 11737, Absorption (4) to (1) |
+| `surgeAt` | When the last Power surge spawned, epoch ms. `null` until one spawns, and cleared when you leave NMZ | game or spam message `A power-up has spawned: Power surge` after tag removal |
+
+The file holds no account name, player name, location or chat text.
+
+## Build and test
+
+Needs a JDK 11 or newer and the RuneLite jars that the launcher caches. By default `build.sh` uses the Bolt launcher's cache at `~/.local/share/bolt-launcher/.runelite/repository2` and RuneLite 1.13.10. Override with `RUNELITE_REPO` and `RUNELITE_VERSION`.
+
+```sh
+./build.sh
+```
+
+This compiles against the cached client and API jars for Java 11 with warnings as errors, runs the tests in a throwaway `XDG_RUNTIME_DIR`, and writes `build/pip-companion.jar`. No test framework is cached offline, so `PipCompanionPluginTest` is a plain `main` that drives the real plugin with stub `Client` objects and reads the file it writes.
+
+## Run in development
+
+```sh
+./build.sh dev
+```
+
+This starts a RuneLite development client with the plugin built in, the same way RuneLite's example-plugin template does (`ExternalPluginManager.loadBuiltin` and `--developer-mode`). The client runs with `user.home` set to `build/dev-home`, so it gets its own fresh `.runelite` folder and never reads or writes your launcher profile. Turn on **PiP Companion** in the plugin list, log in, then watch the file:
+
+```sh
+watch -n 0.6 'cat "$XDG_RUNTIME_DIR"/runelite-pip-*.json'
+```
+
+Logging a Jagex account into a development client needs the extra steps in RuneLite's "Using Jagex Accounts" wiki page. This repo does not automate them.
+
+## Limitations
+
+- RuneLite only loads third-party plugins for regular players through the Plugin Hub. Outside the Hub, the supported way to run this plugin is the development client above. It has not been submitted to the Hub.
+- `combat` is a heuristic. A fight where nobody hits anyone for 8 ticks reads as out of combat. Poison or other damage on you reads as combat.
+- `logoutMs` counts down the client's idle timer only. It does not model other server-side logouts.
+- `surgeAt` only knows about spawns the plugin saw while running, logged in and inside NMZ.
+- Tested against stubbed API objects, not a live game session.

@@ -7,6 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "StatusModel.js" as Status
 import "Model.js" as Model
+import "MarketModel.js" as Market
 
 BarWidget {
   id: root
@@ -33,21 +34,28 @@ BarWidget {
   readonly property int liveVitalsPort: statusSettings?.liveVitalsPort ?? 0
   readonly property var herbPatches: statusSettings?.herbPatches ?? []
   readonly property var route: Status.summarizeRoute(snapshot && snapshot.herbs, herbPatches, now)
-  readonly property var birdhouseRoute: Status.summarizeRoute(snapshot && snapshot.birdhouses, Status.BIRDHOUSE_SPACES, now)
   readonly property bool snapshotVitalsFresh: !liveVitalsPort && Status.vitalsAreFresh(snapshot, now)
-  readonly property bool runeliteRunning: {
-    var clients = Hyprland.toplevels ? Hyprland.toplevels.values : []
-    for (var i = 0; i < clients.length; i++) {
-      if (Model.isGame(clients[i].lastIpcObject)) return true
+  readonly property var hyprClients: {
+    var values = Hyprland.toplevels ? Hyprland.toplevels.values : []
+    var list = []
+    for (var i = 0; i < values.length; i++) {
+      if (values[i] && values[i].lastIpcObject) list.push(values[i].lastIpcObject)
     }
-    return false
+    return list
   }
+  readonly property bool runeliteRunning: Model.pickGame(hyprClients) !== null
+  readonly property bool herbsReady: Status.routeReady(route)
+  property var marketPrices: null
+  property double marketFetchedAt: 0
+  readonly property var marketTrades: Market.rankedTrades(marketPrices, now)
   readonly property var currentVitals: !runeliteRunning ? null
     : liveVitalsPort ? liveVitals : (snapshotVitalsFresh ? snapshot : null)
-  readonly property string vitals: formatVitals(strings.t("status.hp"), strings.t("status.prayer"))
-  readonly property string timerSummary: strings.t("status.summary")
-    .replace("%1", timerText(route, strings.t("status.herbs")))
-    .replace("%2", timerText(birdhouseRoute, strings.t("status.birdhouses")))
+  readonly property string vitals: strings.t("status.vitals").arg(points(currentVitals?.hp)).arg(points(currentVitals?.prayer))
+  readonly property string timerSummary: !snapshot || !route.rows.length ? strings.t("status.herbsUnavailable")
+    : route.needsCheck ? strings.t("status.herbsCheck")
+    : herbsReady ? strings.t("status.herbsReady") : strings.t("status.herbsGrowing").arg(minutes(route.eta))
+  readonly property string herbLabel: !snapshot || !route.rows.length || herbsReady ? "󰹦"
+    : route.needsCheck ? "󰹦 !" : "󰹦 " + strings.t("status.minutes").arg(minutes(route.eta))
   readonly property string summary: currentVitals
     ? strings.t("status.summary").replace("%1", timerSummary).replace("%2", vitals) : timerSummary
   readonly property var vitalColors: ({
@@ -57,6 +65,11 @@ BarWidget {
   })
 
   onSnapshotPathChanged: snapshot = null
+  onPopupOpenChanged: {
+    if (!popupOpen) return
+    now = Date.now()
+    refreshMarket()
+  }
   onLiveVitalsPortChanged: {
     clearVitalsRequest()
     liveVitals = null
@@ -77,6 +90,34 @@ BarWidget {
     clearVitalsRequest()
     if (liveVitalsPort > 0) fetchLiveVitals()
     Hyprland.refreshToplevels()
+    refreshMarket()
+  }
+
+  function refreshMarket() {
+    var requestedAt = Date.now()
+    if (!Market.shouldFetch(marketFetchedAt, marketFetch.running, requestedAt)) return
+    marketFetchedAt = requestedAt
+    marketFetch.command = Market.fetchCommand(requestedAt)
+    marketFetch.running = true
+  }
+
+  // Focus the last played RuneLite, else the open Bolt launcher, else start Bolt.
+  function openGame() {
+    var target = Model.pickGame(hyprClients) || Model.pickLauncher(hyprClients)
+    var command = Model.focusCommand(target ? target.address : "")
+    if (command) Hyprland.dispatch(command)
+    else Quickshell.execDetached(["bolt"])
+  }
+
+  function gp(value) {
+    return value.toLocaleString(Qt.locale(I18n.formatLocale), "f", 0)
+  }
+
+  function marketStatus() {
+    if (marketFetch.running) return strings.t("market.loading")
+    if (marketTrades.state !== "trade") return strings.t("market." + marketTrades.state)
+    var tradedAt = Math.min.apply(null, marketTrades.trades.map(function (trade) { return trade.tradedAt }))
+    return strings.t("market.age").arg(I18n.formatNumber(Math.max(0, Math.floor((now - tradedAt) / 60000))))
   }
 
   function fetchLiveVitals() {
@@ -102,20 +143,8 @@ BarWidget {
       .arg(I18n.formatNumber(value.maximum)) : strings.t("status.unavailable")
   }
 
-  function formatVitals(hpLabel, prayerLabel) {
-    return strings.t("status.vitals").replace("%1", hpLabel).replace("%2", points(currentVitals && currentVitals.hp))
-      .replace("%3", prayerLabel).replace("%4", points(currentVitals && currentVitals.prayer))
-  }
-
   function minutes(eta) {
     return I18n.formatNumber(Math.ceil(eta / 60000))
-  }
-
-  function timerText(timerRoute, label) {
-    if (!timerRoute.rows.length || !snapshot) return strings.t("status.herbsUnavailable").replace("%1", label)
-    if (timerRoute.needsCheck) return strings.t("status.herbsCheck").replace("%1", label)
-    if (timerRoute.eta > 0) return strings.t("status.herbsGrowing").replace("%1", label).replace("%2", minutes(timerRoute.eta))
-    return strings.t("status.herbsReady").replace("%1", label)
   }
 
   function patchStatus(patch) {
@@ -168,8 +197,12 @@ BarWidget {
   Timer {
     interval: 1000
     repeat: true
-    running: root.snapshotVitalsFresh || root.route.eta > 0 || root.birdhouseRoute.eta > 0
-    onTriggered: root.now = Date.now()
+    running: root.popupOpen || root.snapshotVitalsFresh || root.route.eta > 0
+    onTriggered: {
+      root.now = Date.now()
+      // Market.shouldFetch limits this to one request a minute.
+      if (root.popupOpen) root.refreshMarket()
+    }
   }
 
   Timer {
@@ -187,6 +220,18 @@ BarWidget {
     onTriggered: root.fetchLiveVitals()
   }
 
+  Process {
+    id: marketFetch
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        root.now = Date.now()
+        // A failed refresh keeps the last prices; rankedTrades drops them once stale.
+        root.marketPrices = Market.parsePrices(text) || root.marketPrices
+      }
+    }
+  }
+
   Timer {
     id: vitalsTimeout
     interval: 750
@@ -200,45 +245,50 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: button.vertical ? "󰔛" : ""
-    labelVisible: button.vertical
+    labelVisible: false
     hasVisualContent: true
-    fixedWidth: button.vertical ? -1 : barReading.implicitWidth + 2 * button.scaledHorizontalMargin
+    fixedWidth: button.vertical ? button.barSize : pill.implicitWidth + 2 * button.scaledHorizontalMargin
+    fixedHeight: button.vertical ? pill.implicitWidth + 2 * button.scaledHorizontalMargin : button.barSize
     tooltipText: strings.t("status.tooltip").replace("%1", root.summary)
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton) root.popupOpen = !root.popupOpen
+      else if (mouseButton === Qt.MiddleButton) root.openGame()
       else if (mouseButton === Qt.RightButton) root.refreshStatus()
     }
 
-    Row {
-      id: barReading
-      visible: !button.vertical
+    Rectangle {
+      id: pill
       anchors.centerIn: parent
-      spacing: Style.space(5)
+      implicitWidth: readings.implicitWidth + 2 * Style.space(8)
+      implicitHeight: readings.implicitHeight + Style.space(4)
+      radius: height / 2
+      color: Util.alpha(button.foreground, 0.10)
+      border.color: Util.alpha(button.foreground, 0.22)
+      rotation: button.vertical ? -90 : 0
       scale: button.pressScale
 
-      StatusIndicator {
-        id: herbReading
-        pill: true
-        text: root.timerText(root.route, "󰹦")
-        foreground: Status.timerHighlighted(root.route) ? Commons.Color.warning : button.foreground
-        labelFont.family: button.fontFamily
-        labelFont.pixelSize: button.fontSize
-      }
+      Row {
+        id: readings
+        anchors.centerIn: parent
+        spacing: Style.space(8)
 
-      StatusIndicator {
-        pill: true
-        text: root.timerText(root.birdhouseRoute, "󱗆")
-        foreground: Status.timerHighlighted(root.birdhouseRoute) ? Commons.Color.warning : button.foreground
-        labelFont: herbReading.labelFont
-      }
+        Reading {
+          text: root.herbLabel
+          color: root.herbsReady ? root.vitalColors.green
+            : Status.timerHighlighted(root.route) ? Commons.Color.warning : button.foreground
+        }
 
-      VitalsLine {
-        pills: true
-        hpLabel: "󰋑"
-        prayerLabel: "󰕹"
-        foreground: button.foreground
-        labelFont: herbReading.labelFont
+        Reading {
+          visible: root.currentVitals?.hp != null
+          text: "󰋑 " + (root.currentVitals?.hp ? I18n.formatNumber(root.currentVitals.hp.current) : "")
+          color: root.vitalColors[Status.healthTone(root.currentVitals?.hp)] ?? button.foreground
+        }
+
+        Reading {
+          visible: root.currentVitals?.prayer != null
+          text: "󰕹 " + (root.currentVitals?.prayer ? I18n.formatNumber(root.currentVitals.prayer.current) : "")
+          color: root.vitalColors[Status.prayerTone(root.currentVitals?.prayer)] ?? button.foreground
+        }
       }
     }
   }
@@ -249,7 +299,7 @@ BarWidget {
     bar: root.bar
     owner: root
     open: root.popupOpen
-    contentWidth: popup.fittedContentWidth(Style.space(300))
+    contentWidth: popup.fittedContentWidth(Style.space(402))
     contentHeight: popup.fittedContentHeight(details.implicitHeight)
 
     Column {
@@ -257,33 +307,86 @@ BarWidget {
       width: parent.width
       spacing: Style.space(8)
 
-      VitalsLine {
-        hpLabel: strings.t("status.hp")
-        prayerLabel: strings.t("status.prayer")
-        foreground: Commons.Color.popups.text
-        labelFont.family: Style.font.family
-        labelFont.pixelSize: Style.font.body
-        labelFont.bold: true
+      Column {
+        id: marketSection
+        width: parent.width
+        spacing: Style.space(2)
+        // A mapped Wayland popup can keep its loading frame if the results resize it.
+        readonly property int rowGap: Style.space(8)
+        height: Math.max(implicitHeight, marketTitle.implicitHeight * (2 + 3 * Market.TOP_TRADES)
+          + spacing * (Market.TOP_TRADES + 1) + rowGap * (Market.TOP_TRADES - 1))
+
+        DetailText {
+          id: marketTitle
+          text: strings.t("market.title")
+          opacity: 0.7
+        }
+
+        Repeater {
+          model: root.popupOpen ? root.marketTrades.trades : []
+          Column {
+            required property var modelData
+            required property int index
+            width: marketSection.width
+            topPadding: index ? marketSection.rowGap : 0
+
+            DetailText {
+              text: strings.t("market.rank").arg(I18n.formatNumber(index + 1)).arg(modelData.seed).arg(modelData.sapling)
+              font.bold: true
+            }
+
+            DetailText {
+              text: strings.t("market.prices").arg(root.gp(modelData.buy)).arg(root.gp(modelData.sell))
+            }
+
+            DetailText {
+              text: strings.t("market.profit").arg(root.gp(modelData.quantity))
+                .arg(root.gp(modelData.each)).arg(root.gp(modelData.total))
+              color: root.vitalColors.green
+            }
+          }
+        }
+
+        DetailText {
+          text: root.marketStatus()
+          opacity: 0.7
+        }
+      }
+
+      Rectangle {
+        width: parent.width
+        height: 1
+        color: Util.alpha(Commons.Color.popups.text, 0.18)
       }
 
       DetailText {
-        visible: !root.snapshotPath || !root.snapshot || (!root.liveVitalsPort && !root.snapshotVitalsFresh)
+        visible: root.currentVitals !== null
+        text: root.vitals
+        font.bold: true
+      }
+
+      DetailText {
+        visible: !root.snapshotPath || !root.snapshot || (root.runeliteRunning && !root.liveVitalsPort && !root.snapshotVitalsFresh)
         text: !root.snapshotPath ? strings.t("status.configure")
           : !root.snapshot ? strings.t("status.waiting")
           : strings.t("status.stale")
       }
 
       DetailText {
-        visible: root.liveVitalsPort > 0 && !root.liveVitals
+        visible: root.runeliteRunning && root.liveVitalsPort > 0 && !root.liveVitals
         text: strings.t("status.liveVitalsUnavailable")
       }
 
       DetailText {
-        visible: root.snapshotPath !== ""
-        text: !root.herbPatches.length ? strings.t("status.configureRoute") : strings.t("status.estimate")
+        visible: root.snapshotPath !== "" && !root.herbPatches.length
+        text: strings.t("status.configureRoute")
       }
 
-      DetailText { text: strings.t("status.herbs") }
+      DetailText {
+        visible: root.route.rows.length > 0
+        text: root.timerSummary
+        font.bold: true
+      }
 
       Repeater {
         model: root.popupOpen ? root.route.rows : []
@@ -292,74 +395,14 @@ BarWidget {
           text: strings.t("status.patchRow").arg(modelData.name).arg(root.patchStatus(modelData))
         }
       }
-
-      DetailText { text: strings.t("status.birdhouses") }
-
-      Repeater {
-        model: root.popupOpen ? root.birdhouseRoute.rows : []
-        DetailText {
-          required property var modelData
-          text: strings.t("status.patchRow").arg(modelData.name).arg(root.patchStatus(modelData))
-        }
-      }
     }
   }
 
-  component VitalsLine: Row {
-    id: line
-    visible: root.currentVitals !== null
-    required property string hpLabel
-    required property string prayerLabel
-    required property color foreground
-    property bool pills: false
-    property font labelFont
-    spacing: pills ? Style.space(5) : 0
-
-    StatusIndicator {
-      pill: line.pills
-      text: line.hpLabel + " " + root.points(root.currentVitals?.hp)
-      foreground: root.vitalColors[Status.healthTone(root.currentVitals?.hp)] ?? line.foreground
-      labelFont: line.labelFont
-    }
-
-    StatusIndicator {
-      visible: !line.pills
-      text: " · "
-      foreground: line.foreground
-      labelFont: line.labelFont
-    }
-
-    StatusIndicator {
-      pill: line.pills
-      text: line.prayerLabel + " " + root.points(root.currentVitals?.prayer)
-      foreground: root.vitalColors[Status.prayerTone(root.currentVitals?.prayer)] ?? line.foreground
-      labelFont: line.labelFont
-    }
-  }
-
-  component StatusIndicator: Rectangle {
-    id: indicator
-    required property string text
-    required property color foreground
-    property font labelFont
-    property bool pill: false
-
-    implicitWidth: Math.ceil(reading.implicitWidth) + (pill ? 2 * Style.space(7) : 0)
-    implicitHeight: Math.ceil(reading.implicitHeight) + (pill ? Style.space(4) : 0)
-    radius: pill ? height / 2 : 0
-    color: pill ? Util.alpha(foreground, 0.13) : "transparent"
-    border.width: pill ? 1 : 0
-    border.color: Util.alpha(foreground, 0.42)
-
-    Text {
-      id: reading
-      anchors.centerIn: parent
-      textFormat: Text.PlainText
-      text: indicator.text
-      color: indicator.foreground
-      font: indicator.labelFont
-      renderType: Text.NativeRendering
-    }
+  component Reading: Text {
+    textFormat: Text.PlainText
+    font.family: button.fontFamily
+    font.pixelSize: button.fontSize
+    renderType: Text.NativeRendering
   }
 
   component DetailText: Text {

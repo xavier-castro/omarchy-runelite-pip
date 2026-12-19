@@ -4,7 +4,7 @@ An Omarchy shell plugin that keeps an eye on your RuneLite client. When RuneLite
 
 Forked from [ricardofelixb/omarchy-game-pip](https://github.com/ricardofelixb/omarchy-game-pip), which does the same for Steam games.
 
-The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. An optional **OSRS Status** bar widget shows herb and birdhouse countdowns, Hitpoints, and Prayer.
+The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. An optional **OSRS Status** bar widget shows your herb timer, Hitpoints, and Prayer in one pill. Click it for the top seed-to-sapling trades.
 
 ## Install
 
@@ -35,13 +35,28 @@ omarchy bar set xavier-castro.runelite-pip snapshotPath "/home/you/.runelite/osr
 omarchy bar set xavier-castro.runelite-pip herbPatches '["Catherby herb", "Ardougne herb"]' --json
 ```
 
-Click the widget to see each herb patch and all four birdhouse locations. Both badges highlight when the last location is less than five minutes from ready, and stay highlighted when ready. Missing, empty, or unhealthy locations prevent the highlight. Birdhouses use all four Fossil Island locations automatically. The countdown uses the last estimated finish among the configured patches and continues after logout. **Check herbs** means one or more patches are unknown, empty, diseased, or dead. Estimates use the state RuneLite last saw when you visited each patch.
+The pill shows a sprout and the minutes until the last configured herb patch is ready. The countdown continues after logout. The sprout turns yellow with under five minutes left and green when all patches are ready. A `!` means a patch is unknown, empty, diseased, or dead. A plain sprout without a time means the route or snapshot is missing.
+
+- Hover for herb status and full HP and Prayer readings. The pill shows only current points.
+- Left-click for the top three sapling trades and each herb patch's status.
+- Middle-click to focus the RuneLite client you played last. If no game is open, the widget focuses Bolt or runs `bolt`. Select RuneLite in Bolt to launch the game.
+- Right-click to reread the latest export, request live vitals if configured and refresh market prices when available. This does not force a new RuneLite export.
+
+### Seed to sapling estimates
+
+The popup lists up to three seed and sapling trades with each one's buy and sell price, batch size, and net profit per sapling and per batch. Mainstream training trees (maple, yew, magic, papaya, palm, dragonfruit, calquat and mahogany) rank ahead of the other varieties, then by batch profit. Prices come from the [OSRS Wiki real-time prices API](https://prices.runescape.wiki/) through `curl` on open, right-click, and every minute while the popup stays open. The list stays up during a refresh. It requests the last complete hour by timestamp, allowing five minutes for publication. It sends no character data.
+
+- For the seed and filled pot, budget the higher of the latest instant-buy price and the hourly average. For the sapling, use the lower of the latest instant-sell price and the hourly average. Subtract the 2% Grand Exchange tax, rounded down and capped at 5 million gp per item.
+- If a newer trade on the other side of the exchange suggests a higher cost or a lower sale price, use that more conservative price.
+- Require at least 25 units of each seed and sapling on each side of the market last hour to filter out thinly traded pairs.
+- Estimate the batch as a fifth of the smallest of last hour's instant seed buys, instant sapling sells and filled pot buys, at most 200. Reduce it for any purchases already made during your buy limit period.
+- Skip missing prices, trades more than 30 minutes old and hourly buckets that started more than 135 minutes ago. Show only a positive margin.
+
+This assumes free watering and one sapling per seed. Recent trade volume gives a rough guide to turnover. Offers may take longer than an hour to fill.
 
 ### Live Hitpoints and Prayer
 
 The widget automatically saves its snapshot path, herb route, and live-vitals port outside the plugin checkout in `~/.local/state/omarchy-runelite-pip/settings.json` (honoring `XDG_STATE_HOME`). If those keys disappear from the bar configuration, it restores them from this saved copy. Explicit bar settings always override saved values, including an empty route or `liveVitalsPort: 0`. Plugin updates leave this file intact.
-
-Right-click the status widget to reload the latest herb and birdhouse snapshot and immediately fetch live HP and Prayer when configured. This reads the latest available export; it does not force RuneLite to create a new snapshot.
 
 Install **Custom Stat Layout** from RuneLite's Plugin Hub. Use the port shown in its sidebar, usually 5030.
 
@@ -49,7 +64,7 @@ Install **Custom Stat Layout** from RuneLite's Plugin Hub. Use the port shown in
 omarchy bar set xavier-castro.runelite-pip liveVitalsPort 5030 --json
 ```
 
-The widget reads the plugin's local feed every 250 ms while logged in. Hitpoints and Prayer badges hide when the feed is unavailable, the client logs out, or RuneLite closes. They remain visible when RuneLite loses window focus. Character Snapshot supplies the herb and birdhouse timers. Set `liveVitalsPort` to `0` to return to snapshot-based readings. [Custom Stat Layout endpoint](https://github.com/RasmonT/custom-stat-layout#what-it-serves)
+The widget reads the plugin's local feed every 250 ms while logged in. Hitpoints and Prayer disappear when the feed is unavailable, the client logs out, or RuneLite closes. They remain visible when RuneLite loses window focus. Character Snapshot supplies the herb timer. Set `liveVitalsPort` to `0` to return to snapshot-based readings. [Custom Stat Layout endpoint](https://github.com/RasmonT/custom-stat-layout#what-it-serves)
 
 ## Remove
 

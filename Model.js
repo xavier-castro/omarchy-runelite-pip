@@ -46,6 +46,18 @@ function pickGame(clients) {
   return best
 }
 
+// The most recently focused Bolt launcher window, which can start RuneLite.
+function pickLauncher(clients) {
+  var best = null
+  var list = clients || []
+  for (var i = 0; i < list.length; i++) {
+    var client = list[i]
+    if (!client || client.mapped === false || windowClass(client) !== "BoltLauncher") continue
+    if (!best || client.focusHistoryID < best.focusHistoryID) best = client
+  }
+  return best
+}
+
 // Visible means some monitor shows its workspace, or the special workspace it
 // sits on. Only then does the player already see the game.
 function isOnScreen(game, monitors) {

@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../../../.."
+id=xavier-castro.runelite-pip
+jars=${RUNELITE_JARS:-$HOME/.local/share/bolt-launcher/.runelite/repository2}
+fail() { echo "$*" >&2; exit 1; }
+
+for cmd in omarchy hyprctl jq java grim flock; do
+  command -v "$cmd" >/dev/null || fail "Missing $cmd"
+done
+[[ ${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$id -ef . ]] || fail "Link the development plugin to this checkout"
+omarchy plugin validate .
+omarchy plugin list --json | jq -e --arg id "$id" 'any(.[]; .id==$id and .enabled)' >/dev/null || fail "Enable $id and restart the shell"
+compgen -G "$jars/client-*.jar" >/dev/null || fail "Set RUNELITE_JARS to RuneLite's populated repository2 directory"
+panel=$(hyprctl -j monitors | jq -er '[.[] | select(.name | test("^(eDP|LVDS|DSI)(-|$)"))][0].name') || fail "No built-in panel"
+hyprctl -j monitors | jq -e --arg panel "$panel" 'any(.[]; .name==$panel and .focused and (.specialWorkspace.id // 0)==0)' >/dev/null || fail "Focus a normal workspace on $panel"
+hyprctl -j clients | jq -e 'all(.[]; ((.class // .initialClass) | test("^(net-runelite-client-RuneLite|RuneLite|runelite)$") | not))' >/dev/null || fail "A RuneLite client is already open"
+homeWs=$(hyprctl -j activeworkspace | jq -er '.id | select(.>0)')
+away=$(hyprctl -j workspaces | jq -er '[.[].id] as $used | ([range(1;11)] - $used)[0]') || fail "No unused workspace in 1..10"
+echo "Ready for a visibility run on $panel, workspace $homeWs, spare $away"
+case ${1:-doctor} in
+  doctor) exit 0 ;;
+  run) ;;
+  *) fail "Use doctor or run" ;;
+esac
+
+exec 9>"${XDG_RUNTIME_DIR:?}/runelite-pip-verify.lock"
+flock -n 9 || fail "Another run owns this display"
+umask 077
+base=${XDG_STATE_HOME:-$HOME/.local/state}/runelite-pip-proof
+mkdir -p "$base"
+out=$(mktemp -d "$base/run.XXXXXXXX")
+echo "Evidence $out"
+original=$(hyprctl -j activewindow | jq -r '.address // empty')
+profile=$(mktemp -d)
+pid=
+focusWorkspace() {
+  echo "Focus workspace $1" >> "$out/actions.log"
+  hyprctl dispatch "hl.dsp.focus({ workspace = \"$1\" })"
+}
+cleanup() {
+  if [[ $(hyprctl -j activeworkspace | jq .id) == "$away" ]]; then
+    focusWorkspace "$homeWs" || true
+  fi
+  if [[ -n $pid ]]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" || true
+  fi
+  rm -rf -- "$profile"
+  if [[ $original =~ ^0x[0-9a-fA-F]+$ && $(hyprctl -j activeworkspace | jq .id) == "$homeWs" ]]; then
+    hyprctl dispatch "hl.dsp.focus({ window = \"address:$original\" })" || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
+
+java -Duser.home="$profile" -cp "$jars/*" net.runelite.client.RuneLite --disable-telemetry >"$out/client.log" 2>&1 &
+pid=$!
+echo "Started RuneLite PID $pid on $homeWs" > "$out/actions.log"
+game() {
+  hyprctl -j clients | jq -e --argjson pid "$pid" --argjson ws "$homeWs" '
+    .[] | select(.pid==$pid and .mapped and .workspace.id==$ws and .title=="RuneLite"
+      and (.class | test("^(net-runelite-client-RuneLite|RuneLite|runelite)$"))) |
+    {pid,address,class,title,workspace}'
+}
+for attempt in {1..120}; do
+  kill -0 "$pid" 2>/dev/null || fail "RuneLite exited. See $out/client.log"
+  if game > "$out/game.json"; then break; fi
+  sleep 0.25
+done
+[[ -s $out/game.json ]] || fail "No RuneLite game frame on workspace $homeWs"
+observe() {
+  local label=$1 ws=$2 expected=$3
+  for attempt in {1..50}; do
+    hyprctl -j monitors | jq '[.[] | {name,activeWorkspace,specialWorkspace}]' > "$out/$label-monitors.json"
+    hyprctl -j layers | jq '[to_entries[] | .key as $name | .value.levels[][] | select(.namespace=="runelite-pip") | $name]' > "$out/$label-layers.json"
+    if jq -e --arg panel "$panel" --argjson ws "$ws" 'any(.[]; .name==$panel and .activeWorkspace.id==$ws)' "$out/$label-monitors.json" >/dev/null &&
+      jq -e --arg panel "$panel" --arg expected "$expected" '. == (if $expected=="shown" then [$panel] else [] end)' "$out/$label-layers.json" >/dev/null; then
+      game >/dev/null || fail "Lost the game frame"
+      echo "$label workspace $ws, PiP $expected" | tee -a "$out/actions.log"
+      return
+    fi
+    sleep 0.1
+  done
+  fail "Expected PiP $expected on workspace $ws. Inspect $out"
+}
+observe before "$homeWs" hidden
+focusWorkspace "$away"
+observe away "$away" shown
+sleep 0.6
+hyprctl -j activeworkspace | jq -e --argjson ws "$away" '.id==$ws and .windows==0' >/dev/null || fail "Spare workspace is no longer empty"
+grim -o "$panel" "$out/away.png"
+focusWorkspace "$homeWs"
+observe returned "$homeWs" hidden

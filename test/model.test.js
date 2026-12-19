@@ -67,6 +67,18 @@ test('pickGame returns null with no RuneLite', () => {
   assert.equal(Model.pickGame(null), null);
 });
 
+test('pickLauncher takes the most recently focused mapped Bolt window', () => {
+  const bolt = (props) => client({ class: 'BoltLauncher', initialClass: 'BoltLauncher', title: 'Bolt Launcher', ...props });
+  const picked = Model.pickLauncher([
+    bolt({ address: '0xa', focusHistoryID: 5 }),
+    bolt({ address: '0xb', focusHistoryID: 2 }),
+    bolt({ address: '0xc', focusHistoryID: 0, mapped: false }),
+    rl({ address: '0xd', focusHistoryID: 1 }),
+  ]);
+  assert.equal(picked.address, '0xb');
+  assert.equal(Model.pickLauncher([rl({}), client({})]), null);
+});
+
 test('hidden when the game workspace is active on any monitor', () => {
   const game = rl({ workspace: { id: 5, name: '5' } });
   assert.equal(Model.shouldShow(game, [monitor(1), monitor(5)]), false);

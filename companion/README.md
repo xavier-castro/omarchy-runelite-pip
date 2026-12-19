@@ -1,6 +1,6 @@
 # PiP Companion (RuneLite plugin)
 
-An optional RuneLite plugin that feeds the RuneLite PiP OSRS status pill. It reads game state through the public RuneLite plugin API and writes it to one private local file. It sends nothing over the network, sends no game input, and never touches RuneLite profiles. It is off by default.
+An optional RuneLite plugin that feeds the RuneLite PiP OSRS status pill. It reads game state through the public RuneLite plugin API and writes it to one private local file. It sends nothing over the network, sends no game input, and never touches RuneLite profiles. The development launcher enables it in its own profile.
 
 ## Output
 
@@ -13,12 +13,13 @@ $XDG_RUNTIME_DIR/runelite-pip-<RuneLite Java PID>.json
 The write happens on a background thread. The plugin writes a `0600` temp file next to the target, then renames it over the target atomically, so a reader never sees a partial file. The file is removed on logout, on world hop, on connection loss, and when the plugin stops. If `XDG_RUNTIME_DIR` is unset, the plugin writes nothing.
 
 ```json
-{"version":1,"tickTs":1766100000000,"combat":false,"idleMs":2000,"logoutMs":298000,"nmz":true,"absorption":640,"doses":8,"surgeAt":null}
+{"version":1,"tickTs":1766100000000,"hp":72,"hpMax":99,"prayer":34,"prayerMax":74,"combat":false,"idleMs":2000,"logoutMs":298000,"nmz":true,"absorption":640,"doses":8,"surgeAt":null}
 ```
 
 | Field | Meaning | Source |
 | --- | --- | --- |
 | `tickTs` | Wall clock at the tick, epoch ms | `GameTick` |
+| `hp`, `hpMax`, `prayer`, `prayerMax` | Current and base levels | `getBoostedSkillLevel` and `getRealSkillLevel` |
 | `combat` | A hitsplat landed on you, or one of yours landed, within the last 8 ticks. Also true while you target an NPC that has an `Attack` option and targets you back | `HitsplatApplied`, `Actor.getInteracting` |
 | `idleMs` | Time since the last keyboard or mouse input | `min(getKeyboardIdleTicks, getMouseIdleTicks) * 20` |
 | `logoutMs` | Time left before the client's idle logout. `null` in combat | `(getIdleTimeout - idle ticks) * 20` |
@@ -31,13 +32,13 @@ The file holds no account name, player name, location or chat text.
 
 ## Build and test
 
-Needs a JDK 11 or newer and the RuneLite jars that the launcher caches. By default `build.sh` uses the Bolt launcher's cache at `~/.local/share/bolt-launcher/.runelite/repository2` and RuneLite 1.13.10. Override with `RUNELITE_REPO` and `RUNELITE_VERSION`.
+Tested with JDK 17 and the RuneLite jars that the launcher caches. By default `build.sh` uses the Bolt launcher's cache at `~/.local/share/bolt-launcher/.runelite/repository2` and RuneLite 1.13.10. Override with `RUNELITE_REPO` and `RUNELITE_VERSION`.
 
 ```sh
 ./build.sh
 ```
 
-This compiles against the cached client and API jars for Java 11 with warnings as errors, runs the tests in a throwaway `XDG_RUNTIME_DIR`, and writes `build/pip-companion.jar`. No test framework is cached offline, so `PipCompanionPluginTest` is a plain `main` that drives the real plugin with stub `Client` objects and reads the file it writes.
+This compiles against the cached client and API jars for Java 11 with warnings as errors, runs the tests in a throwaway `XDG_RUNTIME_DIR`, and writes `build/pip-companion.jar`. `PipCompanionPluginTest` drives the real plugin with stub `Client` objects and reads the file it writes.
 
 ## Run in development
 
@@ -45,7 +46,7 @@ This compiles against the cached client and API jars for Java 11 with warnings a
 ./build.sh dev
 ```
 
-This starts a RuneLite development client with the plugin built in, the same way RuneLite's example-plugin template does (`ExternalPluginManager.loadBuiltin` and `--developer-mode`). The client runs with `user.home` set to `build/dev-home`, so it gets its own fresh `.runelite` folder and never reads or writes your launcher profile. Turn on **PiP Companion** in the plugin list, log in, then watch the file:
+This starts a RuneLite development client with the plugin built in, via [RuneLite’s example plugin entry point](https://github.com/runelite/example-plugin/blob/master/src/test/java/com/example/ExamplePluginTest.java) and `ExternalPluginManager.loadBuiltin`. The client runs with `user.home` set to `$XDG_DATA_HOME/runelite-pip/dev-home` (by default `~/.local/share/runelite-pip/dev-home`), so it gets its own fresh `.runelite` folder and never reads or writes your launcher profile. Log in to start receiving readings. You can disable **PiP Companion** in the plugin list. To inspect the latest status, run
 
 ```sh
 watch -n 0.6 'cat "$XDG_RUNTIME_DIR"/runelite-pip-*.json'
@@ -59,4 +60,4 @@ Logging a Jagex account into a development client needs the extra steps in RuneL
 - `combat` is a heuristic. A fight where nobody hits anyone for 8 ticks reads as out of combat. Poison or other damage on you reads as combat.
 - `logoutMs` counts down the client's idle timer only. It does not model other server-side logouts.
 - `surgeAt` only knows about spawns the plugin saw while running, logged in and inside NMZ.
-- Tested against stubbed API objects, not a live game session.
+- The startup check uses the real RuneLite client without logging in. The event tests use simulated game data.

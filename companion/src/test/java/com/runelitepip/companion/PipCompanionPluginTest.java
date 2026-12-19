@@ -20,6 +20,7 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.Player;
+import net.runelite.api.Skill;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
@@ -31,7 +32,7 @@ public class PipCompanionPluginTest
 {
 	private static final int DAMAGE_ME = 16;
 	private static final int DAMAGE_OTHER = 17;
-	private static final String LOBBY = "{\"version\":1,\"tickTs\":T,\"combat\":false,\"idleMs\":2000,\"logoutMs\":298000,\"nmz\":false,\"absorption\":null,\"doses\":null,\"surgeAt\":null}";
+	private static final String LOBBY = "{\"version\":1,\"tickTs\":T,\"hp\":72,\"hpMax\":99,\"prayer\":34,\"prayerMax\":74,\"combat\":false,\"idleMs\":2000,\"logoutMs\":298000,\"nmz\":false,\"absorption\":null,\"doses\":null,\"surgeAt\":null}";
 
 	private static final List<String> failures = new ArrayList<>();
 
@@ -64,6 +65,10 @@ public class PipCompanionPluginTest
 		{
 			case "getLocalPlayer":
 				return player;
+			case "getBoostedSkillLevel":
+				return args[0] == Skill.HITPOINTS ? 72 : 34;
+			case "getRealSkillLevel":
+				return args[0] == Skill.HITPOINTS ? 99 : 74;
 			case "getTickCount":
 				return tick;
 			case "getGameState":

@@ -22,6 +22,7 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.Player;
+import net.runelite.api.Skill;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
@@ -36,8 +37,7 @@ import org.slf4j.LoggerFactory;
 @PluginDescriptor(
 	name = "PiP Companion",
 	description = "Writes combat, idle and Nightmare Zone status to a private local file for the RuneLite PiP status pill",
-	tags = {"pip", "status", "idle", "nmz"},
-	enabledByDefault = false
+	tags = {"pip", "status", "idle", "nmz"}
 )
 public class PipCompanionPlugin extends Plugin
 {
@@ -145,6 +145,8 @@ public class PipCompanionPlugin extends Plugin
 		int idleTicks = Math.min(client.getKeyboardIdleTicks(), client.getMouseIdleTicks());
 		String json = tracker.toJson(
 			System.currentTimeMillis(),
+			client.getBoostedSkillLevel(Skill.HITPOINTS), client.getRealSkillLevel(Skill.HITPOINTS),
+			client.getBoostedSkillLevel(Skill.PRAYER), client.getRealSkillLevel(Skill.PRAYER),
 			tracker.inCombat(tick),
 			idleTicks,
 			client.getIdleTimeout(),

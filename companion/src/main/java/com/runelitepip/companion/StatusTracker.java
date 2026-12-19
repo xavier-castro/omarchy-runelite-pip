@@ -54,12 +54,15 @@ final class StatusTracker
 		return Math.min(total, MAX_DOSES);
 	}
 
-	String toJson(long tickTs, boolean combat, int idleTicks, int idleTimeoutTicks, boolean nmz, Integer absorption, Integer doses)
+	String toJson(long tickTs, int hp, int hpMax, int prayer, int prayerMax, boolean combat,
+		int idleTicks, int idleTimeoutTicks, boolean nmz, Integer absorption, Integer doses)
 	{
 		long idleMs = (long) idleTicks * MS_PER_CLIENT_TICK;
 		Long logoutMs = combat ? null : (long) Math.max(0, idleTimeoutTicks - idleTicks) * MS_PER_CLIENT_TICK;
 		return "{\"version\":1"
 			+ ",\"tickTs\":" + tickTs
+			+ ",\"hp\":" + hp + ",\"hpMax\":" + hpMax
+			+ ",\"prayer\":" + prayer + ",\"prayerMax\":" + prayerMax
 			+ ",\"combat\":" + combat
 			+ ",\"idleMs\":" + idleMs
 			+ ",\"logoutMs\":" + logoutMs

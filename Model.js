@@ -7,7 +7,7 @@
 // RuneLite is a Java (AWT) app under XWayland, so every window it opens carries
 // the main class as its WM_CLASS. Older or repackaged builds may report a plain
 // "RuneLite" class instead.
-var RUNELITE_CLASS = /^(net-runelite-client-RuneLite|RuneLite|runelite)$/
+var RUNELITE_CLASS = /^(net-runelite-client-RuneLite|com-runelitepip-companion-PipCompanionDev|RuneLite|runelite)$/
 // The game frame is titled "RuneLite" or "RuneLite - <character>"; dialogs,
 // pop-outs and the splash screen share the class but not this title.
 var RUNELITE_TITLE = /^RuneLite( - .+)?$/

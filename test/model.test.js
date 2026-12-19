@@ -26,6 +26,12 @@ test('the RuneLite game frame is a game, logged in or not', () => {
   assert.equal(Model.isGame(rl({ title: 'RuneLite' })), true);
 });
 
+test('the companion development launcher contributes only its game frame', () => {
+  const cls = 'com-runelitepip-companion-PipCompanionDev';
+  assert.equal(Model.isGame(rl({ class: cls, initialClass: cls })), true);
+  assert.equal(Model.isGame(rl({ class: cls, title: 'Loot Tracker' })), false);
+});
+
 test('the initial class is used when the class is empty', () => {
   assert.equal(Model.isGame(rl({ class: '' })), true);
 });

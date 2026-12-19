@@ -2,7 +2,7 @@
 # Compile, test and package the companion against a locally cached RuneLite.
 #   ./build.sh       compile, run tests, write build/pip-companion.jar
 #   ./build.sh dev   also start a development RuneLite with the plugin built in,
-#                    using an isolated home under build/dev-home
+#                    using a dedicated home outside the plugin checkout
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -31,8 +31,10 @@ jar --create --file build/pip-companion.jar -C build/classes .
 echo "built build/pip-companion.jar"
 
 if [[ ${1:-} == dev ]]; then
-  mkdir -p build/dev-home
-  exec java -ea -Duser.home="$PWD/build/dev-home" \
+  dev_home="${XDG_DATA_HOME:-$HOME/.local/share}/runelite-pip/dev-home"
+  mkdir -p -m 700 "$dev_home"
+  rm -rf "$test_runtime"
+  exec java -ea -Duser.home="$dev_home" \
     -cp "build/classes:build/test-classes:$classpath" \
-    com.runelitepip.companion.PipCompanionDev --developer-mode
+    com.runelitepip.companion.PipCompanionDev --disable-telemetry
 fi

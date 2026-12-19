@@ -217,8 +217,6 @@ var NOTICES = [
   { kind: "absorption", body: /\babsorption points below: (\d{1,4})\b/i }
 ]
 
-// { appName, summary, body } of a desktop notification -> { kind, threshold? }
-// for the RuneLite notices above, otherwise null.
 function readNotice(notice) {
   if (!notice) return null
   if (!NOTICE_SOURCE.test(String(notice.appName || "")) && !NOTICE_SOURCE.test(String(notice.summary || ""))) return null
@@ -230,9 +228,6 @@ function readNotice(notice) {
   return null
 }
 
-// Notices received since RuneLite last had focus: { idle, logout, surge,
-// absorption } map to when each arrived, and threshold is the absorption
-// level the last warning named.
 function addNotice(notices, read, now) {
   var next = {}
   for (var key in notices) next[key] = notices[key]

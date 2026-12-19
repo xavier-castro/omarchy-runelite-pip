@@ -7,10 +7,8 @@ var DAY = 86400000
 // Idle Notifier warns about 20 seconds before.
 var IDLE_LOGOUT = 5 * 60000
 var LOGOUT_WARNING = 20000
-// The countdown takes over the pill for the last minute.
-var LOGOUT_SHOWN = 60000
-// Idle readings from the live context start after a minute without input.
-var IDLE_SHOWN = 60000
+var LOGOUT_WINDOW = 60000
+var IDLE_AFTER = 60000
 var SURGE_SHOWN = 30000
 var MARKET_SHOWN = 30000
 var LOW_ABSORPTION = 50
@@ -96,7 +94,6 @@ function parseLiveVitals(text, now) {
   return hp && prayer ? { hp: hp, prayer: prayer, praying: typeof data.praying === "boolean" ? data.praying : null } : null
 }
 
-// The companion's context file for the RuneLite process, or "" without one.
 function livePath(runtimeDir, pid) {
   if (!Number.isSafeInteger(pid) || pid < 1 || typeof runtimeDir !== "string"
     || !/^\/[^\x00-\x1f]*$/.test(runtimeDir)) return ""
@@ -107,8 +104,6 @@ function isCount(value, maximum) {
   return Number.isSafeInteger(value) && value >= 0 && value <= maximum
 }
 
-// One version 1 update from the companion, or null when it is malformed or
-// older than five seconds. Each field is checked; one bad field drops it all.
 function parseLiveContext(text, now) {
   var data = readObject(text, 4096)
   if (!data || data.version !== 1 || !Number.isSafeInteger(data.tickTs)) return null
@@ -120,13 +115,19 @@ function parseLiveContext(text, now) {
     || !(data.absorption === null || isCount(data.absorption, 1000))
     || !(data.doses === null || isCount(data.doses, 112))
     || !(data.surgeAt === null || isCount(data.surgeAt, Number.MAX_SAFE_INTEGER))) return null
+  var vitals = null
+  if (data.hp !== undefined || data.hpMax !== undefined || data.prayer !== undefined || data.prayerMax !== undefined) {
+    var hp = readPoints(data.hp, data.hpMax)
+    var prayer = readPoints(data.prayer, data.prayerMax)
+    if (!hp || !prayer) return null
+    vitals = { hp: hp, prayer: prayer }
+  }
   return {
-    tickTs: data.tickTs, combat: data.combat, idleMs: data.idleMs, logoutMs: data.logoutMs,
+    vitals: vitals, tickTs: data.tickTs, combat: data.combat, idleMs: data.idleMs, logoutMs: data.logoutMs,
     nmz: data.nmz, absorption: data.absorption, doses: data.doses, surgeAt: data.surgeAt
   }
 }
 
-// Absorption doses carried, or null when the export has no inventory.
 function readDoses(inventory) {
   if (!Array.isArray(inventory)) return null
   var doses = 0
@@ -216,10 +217,6 @@ function vitalsAreFresh(snapshot, now) {
   return age >= 0 && age < VITALS_MAX_AGE
 }
 
-// Dailies claimable now and the time until the 00:00 UTC reset, or null
-// without exported dailies. An export from before the last reset still shows
-// yesterday's claims, so every unlocked daily counts as claimable again.
-//   { list: [{ key, left }], stale, resetIn }   left is null without a count
 function dailyStatus(snapshot, now) {
   if (!snapshot || !snapshot.dailies) return null
   var lastReset = Math.floor(now / DAY) * DAY
@@ -249,38 +246,33 @@ function recent(at, now, window) {
   return at > 0 && now >= at && now - at < window
 }
 
-// What the bar pill shows. Takes plain data:
-//   now, running (a RuneLite client is open), snapshot (parseSnapshot),
-//   vitals ({ hp, prayer, praying? } or null), notices (Model.addNotice),
-//   live (parseLiveContext), route (summarizeRoute), market ({ total, at }
-//   when a new best trade arrived)
-// and returns at most two readings, highest priority first:
-//   { readings: [{ kind, value, progress? }], tone: "danger" | "hot" | "quiet" | "", details }
-// An idle or logout reading that ranks first shows alone. Game state needs an
-// open client; herbs, dailies and trades do not.
+function combatFromVitals(vitals, idle, nmz) {
+  if (!vitals || idle) return false
+  return vitals.praying === true || (!nmz && !!vitals.hp && vitals.hp.current < vitals.hp.maximum)
+}
+
 function pillState(input) {
   var now = input.now
   var running = !!input.running
   var live = running && input.live && now - input.live.tickTs <= LIVE_MAX_AGE ? input.live : null
   var notices = (running && input.notices) || {}
   var exported = running && vitalsAreFresh(input.snapshot, now) ? input.snapshot : null
-  var vitals = running ? input.vitals : null
-  var age = live ? now - live.tickTs : 0
+  var vitals = live && live.vitals ? live.vitals : running ? input.vitals : null
+  var age = live ? Math.max(0, now - live.tickTs) : 0
 
   var nmz = live ? live.nmz : exported ? exported.nmz : null
+  if (!live && exported && (notices.surge > exported.updatedAt || notices.absorption > exported.updatedAt))
+    nmz = true
   var threshold = notices.threshold || LOW_ABSORPTION
   var absorption = live && live.nmz ? live.absorption : null
-  var doses = live && live.doses !== null ? live.doses : exported ? exported.doses : null
+  var doses = live ? live.doses : exported && exported.nmz ? exported.doses : null
   var lowAbsorption = nmz !== false && (absorption !== null ? absorption < threshold : !!notices.absorption)
   // Absorption keeps an NMZ player at 1 HP on purpose.
   var absorbing = nmz === true && (absorption > 0 || doses > 0 || !!notices.absorption)
-  // Without the companion, active prayer or missing HP suggests combat, unless
-  // Idle Notifier has since reported the character idle.
-  var combat = live ? live.combat : !!vitals && (vitals.praying === true
-    || (!notices.idle && !!vitals.hp && vitals.hp.current < vitals.hp.maximum))
-  var idleMs = live ? live.idleMs + age : notices.idle ? now - notices.idle : null
+  var combat = live ? live.combat : combatFromVitals(vitals, notices.idle, nmz)
+  var idleMs = live ? live.idleMs + age : notices.idle ? Math.max(0, now - notices.idle) : null
   var logoutMs = live ? (live.logoutMs === null ? null : live.logoutMs - age)
-    : notices.logout ? notices.logout + LOGOUT_WARNING - now : null
+    : notices.logout ? LOGOUT_WARNING - Math.max(0, now - notices.logout) : null
   var surge = nmz !== false && recent(Math.max(live && live.surgeAt || 0, notices.surge || 0), now, SURGE_SHOWN)
   var dailies = dailyStatus(input.snapshot, now)
   var route = input.route
@@ -291,10 +283,15 @@ function pillState(input) {
     if (progress !== undefined) reading.progress = Math.max(0, Math.min(1, progress))
     candidates.push({ reading: reading, tone: tone || "" })
   }
-  var nearLogout = logoutMs !== null && logoutMs > 0 && logoutMs <= LOGOUT_SHOWN
+  var nearLogout = logoutMs !== null && logoutMs > 0 && logoutMs <= LOGOUT_WINDOW
   if (lowAbsorption) add("absorption", absorption !== null ? String(absorption) : "<" + threshold, "danger")
-  if (nearLogout) add("logout", clock(Math.ceil(logoutMs / 1000)), "danger", logoutMs / LOGOUT_SHOWN)
+  if (nearLogout) add("logout", clock(Math.ceil(logoutMs / 1000)), "danger", logoutMs / LOGOUT_WINDOW)
   if (surge) add("surge", "", "hot")
+  var idle = live ? !combat && idleMs >= IDLE_AFTER : !!notices.idle
+  if (!candidates.length && idle) {
+    var timeout = live && live.logoutMs !== null ? live.idleMs + live.logoutMs : IDLE_LOGOUT
+    add("idle", clock(Math.floor(idleMs / 1000)), "", idleMs / timeout)
+  }
   if (nmz) {
     if (absorption !== null && !lowAbsorption) add("absorption", String(absorption))
     if (doses !== null) add("doses", String(doses))
@@ -304,12 +301,12 @@ function pillState(input) {
       add("hp", String(vitals.hp.current), !nmz && healthTone(vitals.hp) === "red" ? "danger" : "")
     if (vitals.prayer && vitals.praying !== false) add("prayer", String(vitals.prayer.current))
   }
-  if (!nearLogout && idleMs !== null && !(live && (live.combat || idleMs < IDLE_SHOWN)))
-    add("idle", clock(Math.floor(idleMs / 1000)), "", idleMs / IDLE_LOGOUT)
-  if (route && routeReady(route)) add("herbs", "")
-  else if (route && timerHighlighted(route)) add("herbs", Math.ceil(route.eta / 60000) + "m")
-  if (input.market && recent(input.market.at, now, MARKET_SHOWN)) add("market", compact(input.market.total))
-  if (dailies && dailies.list.length) add("dailies", String(dailies.list.length))
+  if (!candidates.length && !nmz && !combat) {
+    if (route && routeReady(route)) add("herbs", "")
+    else if (route && timerHighlighted(route)) add("herbs", Math.ceil(route.eta / 60000) + "m")
+    if (input.market && recent(input.market.at, now, MARKET_SHOWN)) add("market", compact(input.market.total))
+    if (dailies && dailies.list.length) add("dailies", String(dailies.list.length))
+  }
 
   var shown = candidates.slice(0, 2)
   if (shown.length && (shown[0].reading.kind === "logout" || shown[0].reading.kind === "idle")) shown.length = 1

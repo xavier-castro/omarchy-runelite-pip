@@ -335,3 +335,44 @@ test('when quiet, ready herbs, a new best trade and dailies fill the pill, else 
   assert.deepEqual(quiet.shown, []);
   assert.equal(quiet.tone, 'quiet');
 });
+
+test('the companion carries combat vitals without Custom Stat Layout', () => {
+  const data = { combat: true, hp: 72, hpMax: 99, prayer: 34, prayerMax: 74 };
+  const sample = live(data);
+  assert.equal(sample.vitals.hp.current, 72);
+  assert.equal(sample.vitals.prayer.maximum, 74);
+  assert.deepEqual(pill({ live: sample, vitals: { hp: points(1, 99) } }).shown, ['hp:72', 'prayer:34']);
+  assert.equal(live({ ...data, hp: '72' }), null);
+  assert.equal(live({ ...data, prayer: undefined }), null);
+});
+
+test('ready reminders stay out of combat and NMZ even when one slot is free', () => {
+  const route = status.summarizeRoute({ A: { state: 'ready' } }, ['A'], now);
+  const daily = { sand: { unlocked: true, claimed: false } };
+  const snapshot = { ...nmzExport([{ name: 'Absorption (4)' }]), dailies: status.readDailies(daily) };
+  const vitals = { hp: points(1, 99), prayer: points(74, 74) };
+  assert.deepEqual(pill({ snapshot, route, vitals }).shown, ['doses:4']);
+  assert.deepEqual(pill({ route, vitals: { ...vitals, praying: false } }).shown, ['hp:1']);
+  assert.deepEqual(pill({ route, snapshot, notices: { idle: now - minute } }).shown, ['idle:1:00']);
+});
+
+test('idle progress follows the client timeout and a new NMZ alert beats idle', () => {
+  const state = pill({ live: live({ idleMs: 120000, logoutMs: 1080000 }) });
+  assert.ok(Math.abs(state.readings[0].progress - 120200 / 1200000) < 1e-9);
+  const notices = { idle: now - minute, surge: now - second };
+  assert.deepEqual(pill({ snapshot: nmzExport([{ name: 'Absorption (3)' }]), notices }).shown, ['surge:', 'doses:3']);
+});
+
+test('a new Power surge notice beats an older location until the next export', () => {
+  const snapshot = export2({ location: { instanced: false } }, after(-1));
+  const notices = { surge: now - second };
+  assert.deepEqual(pill({ snapshot, notices }).shown, ['surge:']);
+  assert.deepEqual(pill({ snapshot: { ...snapshot, updatedAt: now }, notices }).shown, []);
+  assert.deepEqual(pill({ snapshot, notices, live: live({ nmz: false }) }).shown, []);
+});
+
+test('an unavailable live inventory does not borrow doses from an old snapshot', () => {
+  const snapshot = nmzExport([{ name: 'Absorption (4)' }]);
+  const state = pill({ snapshot, live: live({ nmz: true, absorption: 670 }) });
+  assert.deepEqual(state.shown, ['absorption:670']);
+});

@@ -49,20 +49,18 @@ Item {
   readonly property var game: Model.pickGame(hyprClients)
   readonly property bool wanted: Model.shouldShow(game, hyprMonitors)
 
-  // RuneLite notices (Model.readNotice) received since the client last had
-  // focus, read by the bar widget. RuneLite only notifies while unfocused, so
-  // focusing it (clicking the PiP does) means the player has seen the game.
-  // Logging out or closing RuneLite clears them too.
-  property var notices: ({})
-  readonly property bool idle: !!notices.idle
+  property var noticesSinceFocus: ({})
+  readonly property bool idle: !!noticesSinceFocus.idle
   readonly property bool watching: game !== null
   readonly property bool gameFocused: game !== null && game.focusHistoryID === 0
   readonly property bool loggedIn: Model.isLoggedIn(game)
-  onGameFocusedChanged: { if (gameFocused) notices = ({}) }
-  onLoggedInChanged: { if (!loggedIn) notices = ({}) }
+  readonly property string gameAddress: game?.address ?? ""
+  onGameAddressChanged: noticesSinceFocus = ({})
+  onGameFocusedChanged: { if (gameFocused) noticesSinceFocus = ({}) }
+  onLoggedInChanged: { if (!loggedIn) noticesSinceFocus = ({}) }
   onWatchingChanged: {
-    noticeMonitor.running = watching
-    if (!watching) notices = ({})
+    runeLiteMonitor.running = watching
+    if (!watching) noticesSinceFocus = ({})
   }
 
   // The window keeps the last game while it fades out, after `game` is gone.
@@ -141,18 +139,14 @@ Item {
     onTriggered: Hyprland.refreshToplevels()
   }
 
-  // Idle Notifier and the Nightmare Zone plugin speak only through desktop
-  // notifications, so listen for those while RuneLite is open. Every
-  // notification is read in memory and dropped unless it is one of RuneLite's
-  // idle, logout, absorption or Power surge messages.
   Process {
-    id: noticeMonitor
+    id: runeLiteMonitor
     command: ["dbus-monitor", "--session",
       "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"]
     stdout: SplitParser {
       onRead: line => {
         var read = Model.readNotice(noticeParser.feed(line))
-        if (read && !root.gameFocused) root.notices = Model.addNotice(root.notices, read, Date.now())
+        if (read && !root.gameFocused) root.noticesSinceFocus = Model.addNotice(root.noticesSinceFocus, read, Date.now())
       }
     }
     onExited: respawn.restart()
@@ -161,7 +155,7 @@ Item {
   Timer {
     id: respawn
     interval: 5000
-    onTriggered: noticeMonitor.running = root.watching
+    onTriggered: runeLiteMonitor.running = root.watching
   }
 
   Timer {
@@ -175,7 +169,7 @@ Item {
   }
 
   Component.onCompleted: {
-    noticeMonitor.running = watching
+    runeLiteMonitor.running = watching
     refresh.start()
   }
 }

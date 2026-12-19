@@ -4,7 +4,7 @@ An Omarchy shell plugin that keeps an eye on your RuneLite client. When RuneLite
 
 Forked from [ricardofelixb/omarchy-game-pip](https://github.com/ricardofelixb/omarchy-game-pip), which does the same for Steam games.
 
-The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. An optional **OSRS Status** bar widget shows at most two readings in one pill, picking what matters now: Nightmare Zone absorption, combat Hitpoints and Prayer, an idle or logout countdown, ready herbs, dailies, or a new top sapling trade. Click it for Player, Timers and Saplings details.
+The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. The optional **OSRS Status** pill shows up to two readings at a time. Click it for **Player**, **Timers** and **Saplings**.
 
 ## Install
 
@@ -21,7 +21,7 @@ When your character goes idle, the PiP's border turns yellow, so you can tell fr
 
 - Keep **Idle Notifier** enabled with its *Animation Idle* or *Interaction Idle* alerts on, and RuneLite's **Tray notifications** on (the default). RuneLite only notifies while its window is unfocused, which is when the PiP is useful. Each alert also shows as a normal desktop notification.
 - The border goes back to normal when RuneLite is focused again (clicking the PiP does it) or RuneLite closes. RuneLite sends no "no longer idle" message, so the highlight stays until you return.
-- While RuneLite is open, the service watches desktop notifications with `dbus-monitor`. It reads each one in memory and keeps only RuneLite's idle, idle logout, low absorption and Power surge messages; nothing is stored or logged.
+- While RuneLite is open, the service watches desktop notifications with `dbus-monitor`. It reads each one in memory and keeps only RuneLite's idle, idle logout, low absorption and Power surge messages. It stores the event times in memory and discards the text.
 
 ## OSRS Status bar widget
 
@@ -35,36 +35,30 @@ omarchy bar set xavier-castro.runelite-pip snapshotPath "/home/you/.runelite/osr
 omarchy bar set xavier-castro.runelite-pip herbPatches '["Catherby herb", "Ardougne herb"]' --json
 ```
 
-### What the pill shows
+### Alerts and readings
 
-The pill shows up to two readings, highest priority first. With nothing to report it dims to a small gem.
+For Power Surge alerts in your usual client, enable **Nightmare Zone → Power surge notification** and RuneLite **Tray notifications**. Enable the absorption warning in **Nightmare Zone** and the idle and logout warnings in **Idle Notifier**. These desktop alerts normally arrive while RuneLite is unfocused. Focusing the client, logging out or closing it clears them.
 
-1. 󰞀 Low absorption. The Nightmare Zone plugin's `Absorption points below: 50` warning shows as `<50`, its threshold, since the warning gives no exact count. With the companion below, the exact count shows instead. The pill turns red.
-2. 󰍃 Logout countdown, in the last minute before an idle logout. Idle Notifier's `You are about to log out from idling too long!` warning counts down from about 20 seconds. It replaces every other reading and turns the pill red.
-3. 󱐋 Power surge, for 30 seconds after `A power-up has spawned: Power surge`. It marks a drop, not a pickup still on the ground.
-4. 󰞀 Absorption points and 󰂓 absorption doses carried, inside Nightmare Zone. Doses come from the inventory export, so zero doses shows `0` and a missing inventory shows nothing. Absorption keeps 1 HP quiet.
-5. 󰋑 Hitpoints and 󰕹 Prayer in combat. Without the companion below, missing HP or an active prayer counts as combat. Prayer shows only while you pray when the live feed reports it.
-6. 󰏦 Time since Idle Notifier's `You are now idle!`, with a ring filling toward the five-minute idle logout. It shows alone.
-7. 󰹦 Herbs ready or under five minutes away, 󰆼 a new top sapling trade for 30 seconds when a refresh with the popup closed finds one, and 󰃯 the number of claimable dailies.
+| While playing | What appears |
+| --- | --- |
+| Nightmare Zone | The flask counts absorption doses in your inventory. The shield shows a low absorption warning such as `<50`, or exact points with the companion. |
+| Power Surge drops | A bolt for 30 seconds after the drop. Low absorption keeps first place. The alert does not track pickups. |
+| Combat | HP and Prayer. With only the standard feeds, missing HP or active prayer suggests combat outside NMZ. When Custom Stat Layout reports inactive prayer, the pill hides it. |
+| Idle | Elapsed time since the idle notice. With the companion, the ring starts after a minute without input outside combat and follows the client's timeout. |
+| Logout approaching | A red countdown for the last minute with the companion, or about 20 seconds after Idle Notifier's warning. |
+| Quiet | Herbs ready or due within five minutes, a new top sapling estimate for 30 seconds after a manual refresh, or the number of available dailies. Otherwise a dim gem. |
 
-Notices last until you focus RuneLite, log out or close it. Hover for herb status and full HP and Prayer readings.
+Routine reminders stay in the popup during combat and Nightmare Zone. The herb countdown continues after logout.
 
-- Left-click for details. **Player** lists HP, Prayer, absorption, doses, Power surge, idle time and the logout countdown when known. **Timers** lists the herb route, each patch, claimable dailies and the time to the 00:00 UTC daily reset. An export from before the last reset shows every unlocked daily as claimable again. **Saplings** lists the top three sapling trades.
-- Middle-click to focus the RuneLite client you played last. If no game is open, the widget focuses Bolt or runs `bolt`. Select RuneLite in Bolt to launch the game.
-- Right-click to reread the latest export, request live vitals if configured and refresh market prices when available. This does not force a new RuneLite export.
+- **Left-click** opens the relevant tab. **Player** shows current readings. **Timers** shows the herb route, patch states, daily rewards and the 00:00 UTC reset. Scroll for longer lists. After reset, the widget assumes previously unlocked rewards are available and flags old data until the next export. **Saplings** ranks the top three trades.
+- **Middle-click** focuses the last RuneLite client or opens Bolt.
+- **Right-click** rereads the export and refreshes vitals and eligible market prices. It cannot force a RuneLite export.
 
-The herb countdown continues after logout. A route patch that is unknown, empty, diseased, or dead marks the route for a check in **Timers**.
+### Optional live companion
 
-### Live companion context
+[PiP Companion](companion/README.md) adds exact absorption, HP, Prayer, combat detection, idle time and logout estimates. It detects Power Surge from game messages even when desktop alerts are off. Run `./companion/build.sh dev` from this checkout to start a separate development client. This does not install the companion into Bolt.
 
-An optional RuneLite companion plugin can add exact absorption, combat state and input idle time. The widget reads `$XDG_RUNTIME_DIR/runelite-pip-<pid>.json`, where `<pid>` is the RuneLite process Hyprland reports. The companion replaces the file atomically with one JSON object per game tick:
-
-```json
-{ "version": 1, "tickTs": 1797565299568, "combat": false, "idleMs": 134000, "logoutMs": 166000,
-  "nmz": false, "absorption": null, "doses": null, "surgeAt": null }
-```
-
-`tickTs` and `surgeAt` are epoch milliseconds. `idleMs` is the time since your last input. `logoutMs` is the time left before an idle logout, or `null` in combat. `absorption` runs from 0 to 1000 and `doses` from 0 to 112, each `null` when unknown. An update older than five seconds, or with any field out of range, is ignored, and the widget falls back to the snapshot and notices. It opens no port.
+The widget reads the selected client's private `$XDG_RUNTIME_DIR/runelite-pip-<pid>.json` file. It ignores malformed updates and falls back to the existing feeds after five seconds without a fresh tick. The companion opens no network port.
 
 ### Seed to sapling estimates
 
@@ -104,7 +98,7 @@ rm -rf "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-runelite-pip"
 
 ## How it works
 
-- A window counts as RuneLite when its class is `net-runelite-client-RuneLite` (or a plain `RuneLite`) and its title is `RuneLite` or `RuneLite - <character>`. That covers the official launcher, the AUR package and Bolt. RuneLite's other windows (splash screen, dialogs, popped-out panels) share the class but not that title, so they are ignored. If you run several clients, the most recently focused one is shown.
+- The plugin recognizes the RuneLite window classes used by Bolt, the official launcher, the AUR package and the companion development client. The game title must be `RuneLite` or `RuneLite - <character>`. RuneLite's other windows (splash screen, dialogs, popped-out panels) share the class but not that title, so they are ignored. If you run several clients, the most recently focused one is shown.
 - The picture shows only when RuneLite's workspace is not displayed on any monitor (a special workspace counts when it is currently shown).
 - The live capture runs only while the picture is on screen, so nothing streams in the background.
 - The picture only ever appears on the laptop's built-in panel (`eDP-*`, `LVDS-*` or `DSI-*`), never on an external monitor, even when the external one has focus. With no built-in panel connected (lid shut, or a desktop) there is no picture.

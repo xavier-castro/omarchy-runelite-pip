@@ -51,7 +51,9 @@ BarWidget {
   readonly property var marketTrades: Market.rankedTrades(marketPrices, now)
   property string bestTrade: ""
   property var marketSignal: null
-  readonly property var currentVitals: !runeliteRunning ? null
+  readonly property bool playing: runeliteRunning && (Model.isLoggedIn(game) || !!liveContext || !!liveVitals)
+  readonly property var currentVitals: !playing ? null
+    : liveContext?.vitals ? liveContext.vitals
     : liveVitalsPort ? liveVitals : (snapshotVitalsFresh ? snapshot : null)
   readonly property string vitals: strings.t("status.vitals").arg(points(currentVitals?.hp)).arg(points(currentVitals?.prayer))
   readonly property string timerSummary: !snapshot || !route.rows.length ? strings.t("status.herbsUnavailable")
@@ -60,14 +62,15 @@ BarWidget {
   readonly property string summary: currentVitals
     ? strings.t("status.summary").replace("%1", timerSummary).replace("%2", vitals) : timerSummary
 
-  // The service owns RuneLite's notices; older shells cannot hand it over.
   property var service: null
-  readonly property bool serviceReachable: !!bar && !!bar.shell && typeof bar.shell.serviceFor === "function"
-  readonly property string livePath: Status.livePath(Quickshell.env("XDG_RUNTIME_DIR") || "", game ? game.pid : 0)
-  readonly property var liveContext: Status.parseLiveContext(liveFile.text, now)
+  readonly property bool canLookUpService: !!bar && !!bar.shell && typeof bar.shell.serviceFor === "function"
+  readonly property string companionPath: Status.livePath(Quickshell.env("XDG_RUNTIME_DIR") || "", game ? game.pid : 0)
+  readonly property var liveContext: companionFile.sample && now - companionFile.sample.tickTs <= Status.LIVE_MAX_AGE
+    ? companionFile.sample : null
   readonly property var pillState: Status.pillState({
-    now: now, running: runeliteRunning, snapshot: snapshot, vitals: currentVitals,
-    notices: service ? service.notices : null, live: liveContext, route: route, market: marketSignal
+    now: liveContext ? Math.max(now, liveContext.tickTs) : now,
+    running: playing, snapshot: snapshot, vitals: currentVitals,
+    notices: service?.noticesSinceFocus ?? null, live: liveContext, route: route, market: marketSignal
   })
   readonly property var context: pillState.details
   property string tab: "player"
@@ -84,10 +87,11 @@ BarWidget {
   onMarketTradesChanged: {
     var top = marketTrades.trades[0]
     if (!top) return
-    if (bestTrade && top.seed !== bestTrade && !popupOpen) marketSignal = { total: top.total, at: Date.now() }
+    if (top.seed !== bestTrade && !popupOpen) marketSignal = { total: top.total, at: Date.now() }
     bestTrade = top.seed
   }
 
+  onCompanionPathChanged: resetVitals()
   onSnapshotPathChanged: snapshot = null
   onPopupOpenChanged: {
     if (!popupOpen) return
@@ -97,7 +101,9 @@ BarWidget {
       : first === "herbs" || first === "dailies" || !runeliteRunning ? "timers" : "player"
     refreshMarket()
   }
-  onLiveVitalsPortChanged: {
+  onLiveVitalsPortChanged: resetVitals()
+
+  function resetVitals() {
     clearVitalsRequest()
     liveVitals = null
   }
@@ -111,12 +117,17 @@ BarWidget {
     request.abort()
   }
 
-  function refreshStatus() {
+  function updateClock() {
     now = Date.now()
+    if (marketSignal && now - marketSignal.at >= Status.MARKET_SHOWN) marketSignal = null
+  }
+
+  function refreshStatus() {
+    updateClock()
     if (snapshotPath) snapshotFile.reload()
-    if (livePath) liveFile.reread()
+    if (companionPath) companionFile.reread()
     clearVitalsRequest()
-    if (liveVitalsPort > 0) fetchLiveVitals()
+    if (runeliteRunning && liveVitalsPort > 0 && !liveContext?.vitals) fetchLiveVitals()
     Hyprland.refreshToplevels()
     refreshMarket()
   }
@@ -187,25 +198,25 @@ BarWidget {
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  // The optional companion rewrites this file each game tick. A missing,
-  // replaced or stale file is read again every second until it is fresh.
   WatchedFile {
-    id: liveFile
-    path: root.livePath
+    id: companionFile
+    path: root.companionPath
+    readonly property var sample: Status.parseLiveContext(text, Date.now())
+    onSampleChanged: { if (sample) Qt.callLater(root.updateClock) }
   }
 
   Timer {
-    interval: 1000
+    interval: 2500
     repeat: true
-    running: root.livePath !== "" && !root.liveContext
-    onTriggered: liveFile.reread()
+    running: root.companionPath !== "" && !root.liveContext
+    onTriggered: companionFile.reread()
   }
 
   Timer {
     interval: 1000
     repeat: true
     triggeredOnStart: true
-    running: !root.service && root.serviceReachable
+    running: !root.service && root.canLookUpService
     onTriggered: root.service = root.bar.shell.serviceFor(root.moduleName)
   }
 
@@ -254,11 +265,16 @@ BarWidget {
     repeat: true
     running: root.popupOpen || root.runeliteRunning || root.route.eta > 0 || root.marketSignal !== null
     onTriggered: {
-      root.now = Date.now()
-      if (root.marketSignal && root.now - root.marketSignal.at >= Status.MARKET_SHOWN) root.marketSignal = null
+      root.updateClock()
       // Market.shouldFetch limits this to one request a minute.
       if (root.popupOpen) root.refreshMarket()
     }
+  }
+
+  Timer {
+    running: !!root.context.dailies && !root.context.dailies.stale
+    interval: root.context.dailies?.resetIn ?? Status.DAY
+    onTriggered: root.now = Date.now()
   }
 
   Timer {
@@ -270,7 +286,7 @@ BarWidget {
 
   Timer {
     interval: root.liveVitals ? 250 : 1500
-    running: root.liveVitalsPort > 0
+    running: root.liveVitalsPort > 0 && root.runeliteRunning && !root.liveContext?.vitals
     repeat: true
     triggeredOnStart: true
     onTriggered: root.fetchLiveVitals()
@@ -338,10 +354,11 @@ BarWidget {
         spacing: Style.space(9)
 
         Repeater {
-          model: root.pillState.readings.length ? root.pillState.readings : [{ kind: "gem", value: "" }]
+          model: Math.max(1, root.pillState.readings.length)
 
           Row {
-            required property var modelData
+            required property int index
+            readonly property var modelData: root.pillState.readings[index] ?? { kind: "gem", value: "" }
             spacing: Style.space(4)
 
             Item {
@@ -377,7 +394,7 @@ BarWidget {
                     radiusY: radiusX
                     startAngle: -90
                     sweepAngle: 360 * (modelData.progress ?? 0)
-                    Behavior on sweepAngle { NumberAnimation { duration: Style.duration(400); easing.type: Easing.OutCubic } }
+                    Behavior on sweepAngle { NumberAnimation { duration: Style.duration(200); easing.type: Easing.OutCubic } }
                   }
                 }
               }
@@ -392,9 +409,9 @@ BarWidget {
             }
 
             Reading {
-              visible: modelData.value !== ""
+              visible: text !== ""
               anchors.verticalCenter: parent.verticalCenter
-              text: modelData.value
+              text: modelData.kind === "surge" && parent.index === 0 ? strings.t("pill.surge") : modelData.value
               color: button.foreground
               font.bold: true
               font.features: { "tnum": 1 }
@@ -412,7 +429,7 @@ BarWidget {
     owner: root
     open: root.popupOpen
     contentWidth: popup.fittedContentWidth(Style.space(402))
-    contentHeight: popup.fittedContentHeight(body.implicitHeight)
+    contentHeight: popup.fittedContentHeight(tabs.implicitHeight + body.spacing + Style.space(204))
 
     Column {
       id: body
@@ -420,6 +437,8 @@ BarWidget {
       spacing: Style.space(10)
 
       ButtonGroup {
+        id: tabs
+        anchors.horizontalCenter: parent.horizontalCenter
         focusable: false
         options: [
           { value: "player", label: strings.t("tab.player") },
@@ -430,17 +449,35 @@ BarWidget {
         onChanged: function(value) { root.tab = value }
       }
 
-      // Every tab gets the tallest tab's height: a mapped Wayland popup can
-      // keep its old frame when its content resizes.
-      Item {
+      // A resized Wayland popup can keep painting the previous tab.
+      Flickable {
+        id: scroll
         width: parent.width
-        height: Math.max(playerTab.implicitHeight, timersTab.implicitHeight, marketSection.height)
+        height: popup.contentHeight - popup.verticalContentInset - tabs.height - body.spacing
+        contentWidth: width
+        contentHeight: root.tab === "player" ? playerTab.implicitHeight
+          : root.tab === "timers" ? timersTab.implicitHeight : marketSection.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        WheelScroll { flickable: scroll }
+        Connections {
+          target: root
+          function onTabChanged() { scroll.contentY = 0 }
+          function onPopupOpenChanged() { scroll.contentY = 0 }
+        }
 
         Column {
           id: playerTab
           width: parent.width
           spacing: Style.space(4)
           visible: root.tab === "player"
+
+          DetailText {
+            visible: root.context.nmz === true
+            text: strings.t("player.nmz")
+            font.bold: true
+          }
 
           DetailRow {
             visible: !!root.currentVitals?.hp
@@ -457,7 +494,7 @@ BarWidget {
           }
 
           DetailRow {
-            visible: root.context.nmz === true && (root.context.absorption !== null || root.context.lowAbsorption)
+            visible: root.context.absorption !== null || root.context.lowAbsorption
             kind: "absorption"
             label: strings.t("player.absorption")
             value: root.context.absorption !== null ? I18n.formatNumber(root.context.absorption)
@@ -482,7 +519,7 @@ BarWidget {
           }
 
           DetailRow {
-            visible: root.context.idleMs !== null
+            visible: root.context.idleMs !== null && !root.context.combat
             kind: "idle"
             label: strings.t("player.idle")
             value: Status.clock(Math.floor((root.context.idleMs ?? 0) / 1000))
@@ -493,24 +530,30 @@ BarWidget {
             kind: "logout"
             label: strings.t("player.logout")
             value: Status.clock(Math.ceil((root.context.logoutMs ?? 0) / 1000))
-            valueColor: root.context.logoutMs <= Status.LOGOUT_SHOWN ? root.kindColors.hp : Commons.Color.popups.text
+            valueColor: root.context.logoutMs <= Status.LOGOUT_WINDOW ? root.kindColors.hp : Commons.Color.popups.text
           }
 
           DetailText {
-            visible: !root.snapshotPath || !root.snapshot || (root.runeliteRunning && !root.liveVitalsPort && !root.snapshotVitalsFresh)
+            visible: root.context.nmz === true && !root.context.live
+            text: strings.t("player.nmzSnapshot")
+            opacity: 0.7
+          }
+
+          DetailText {
+            visible: !root.currentVitals && !root.liveVitalsPort && root.playing
             text: !root.snapshotPath ? strings.t("status.configure")
               : !root.snapshot ? strings.t("status.waiting")
               : strings.t("status.stale")
           }
 
           DetailText {
-            visible: root.runeliteRunning && root.liveVitalsPort > 0 && !root.liveVitals
+            visible: root.playing && root.liveVitalsPort > 0 && !root.currentVitals
             text: strings.t("status.liveVitalsUnavailable")
           }
 
           DetailText {
-            visible: !root.runeliteRunning
-            text: strings.t("player.closed")
+            visible: !root.playing
+            text: strings.t(root.runeliteRunning ? "player.loggedOut" : "player.closed")
           }
         }
 
@@ -521,27 +564,32 @@ BarWidget {
           visible: root.tab === "timers"
 
           DetailText {
-            visible: root.snapshotPath !== "" && !root.herbPatches.length
-            text: strings.t("status.configureRoute")
+            visible: !root.snapshot || !root.herbPatches.length
+            text: !root.snapshotPath ? strings.t("status.configure")
+              : !root.snapshot ? strings.t("status.waiting") : strings.t("status.configureRoute")
           }
 
           DetailRow {
             visible: root.route.rows.length > 0
             kind: "herbs"
-            label: strings.t("timers.herbs").arg(I18n.formatNumber(root.route.rows.length))
+            label: strings.tn("timers.herbs", root.route.rows.length).arg(I18n.formatNumber(root.route.rows.length))
             value: root.route.needsCheck ? strings.t("status.patch.unknown")
               : Status.routeReady(root.route) ? strings.t("status.patch.ready")
               : strings.t("status.patch.growing").arg(root.minutes(root.route.eta))
             valueColor: Status.routeReady(root.route) ? root.kindColors.herbs : Commons.Color.popups.text
           }
 
-          Repeater {
-            model: root.popupOpen ? root.route.rows : []
-            DetailText {
-              required property var modelData
-              text: strings.t("status.patchRow").arg(modelData.name).arg(root.patchStatus(modelData))
-              opacity: 0.7
-            }
+          DetailRow {
+            visible: !!root.context.dailies
+            kind: "idle"
+            label: strings.t("timers.reset")
+            value: root.context.dailies ? root.duration(root.context.dailies.resetIn) : ""
+          }
+
+          DetailText {
+            visible: !!root.context.dailies && root.context.dailies.stale
+            text: strings.t("timers.stale")
+            opacity: 0.7
           }
 
           Repeater {
@@ -561,17 +609,13 @@ BarWidget {
             opacity: 0.7
           }
 
-          DetailRow {
-            visible: !!root.context.dailies
-            kind: "idle"
-            label: strings.t("timers.reset")
-            value: root.context.dailies ? root.duration(root.context.dailies.resetIn) : ""
-          }
-
-          DetailText {
-            visible: !!root.context.dailies && root.context.dailies.stale
-            text: strings.t("timers.stale")
-            opacity: 0.7
+          Repeater {
+            model: root.popupOpen ? root.route.rows : []
+            DetailText {
+              required property var modelData
+              text: strings.t("status.patchRow").arg(modelData.name).arg(root.patchStatus(modelData))
+              opacity: 0.7
+            }
           }
         }
 
@@ -581,8 +625,6 @@ BarWidget {
           spacing: Style.space(2)
           visible: root.tab === "saplings"
           readonly property int rowGap: Style.space(8)
-          height: Math.max(implicitHeight, marketTitle.implicitHeight * (2 + 3 * Market.TOP_TRADES)
-            + spacing * (Market.TOP_TRADES + 1) + rowGap * (Market.TOP_TRADES - 1))
 
           DetailText {
             id: marketTitle

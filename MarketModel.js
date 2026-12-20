@@ -179,6 +179,13 @@ function rankedTrades(prices, now) {
   return result(stale ? "stale" : "unavailable")
 }
 
+// A translated "Buy %1 · %2 gp\nSell %3 · %4 gp" filled in one pass, so an
+// item name can never be read as a later placeholder.
+function noteText(template, trade, gp) {
+  var values = [trade.seed, gp(trade.buy), trade.sapling, gp(trade.sell)]
+  return template.replace(/%([1-4])/g, function (match, number) { return values[number - 1] })
+}
+
 function shouldFetch(fetchedAt, running, now) {
   return !running && (!fetchedAt || now - fetchedAt >= MIN_REFRESH)
 }

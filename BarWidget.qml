@@ -51,6 +51,8 @@ BarWidget {
   readonly property var marketTrades: Market.rankedTrades(marketPrices, now)
   property string bestTrade: ""
   property var marketSignal: null
+  // { note, ok } for the last copied recommendation, matched by its text.
+  property var copyFeedback: null
   readonly property bool playing: runeliteRunning && (Model.isLoggedIn(game) || !!liveContext || !!liveVitals)
   readonly property var currentVitals: !playing ? null
     : liveContext?.vitals ? liveContext.vitals
@@ -150,6 +152,24 @@ BarWidget {
 
   function gp(value) {
     return value.toLocaleString(Qt.locale(I18n.formatLocale), "f", 0)
+  }
+
+  function copyNote(note) {
+    if (noteCopy.running) return
+    copyFeedback = null
+    noteCopy.note = note
+    noteCopy.command = ["wl-copy", "--", note]
+    noteCopy.running = true
+  }
+
+  function finishCopy(ok) {
+    copyFeedback = { note: noteCopy.note, ok: ok }
+    copyFeedbackExpiry.restart()
+  }
+
+  function copyLabel(note) {
+    if (copyFeedback?.note !== note) return strings.t("market.copy")
+    return strings.t(copyFeedback.ok ? "market.copied" : "market.copyFailed")
   }
 
   function marketStatus() {
@@ -302,6 +322,26 @@ BarWidget {
         root.marketPrices = Market.parsePrices(text) || root.marketPrices
       }
     }
+  }
+
+  Process {
+    id: noteCopy
+    property string note: ""
+    property bool started: false
+    onStarted: started = true
+    onExited: function(exitCode, exitStatus) { root.finishCopy(exitCode === 0 && exitStatus === 0) }
+    // A missing wl-copy never starts, so it never exits either.
+    onRunningChanged: {
+      if (running) return
+      if (!started) root.finishCopy(false)
+      started = false
+    }
+  }
+
+  Timer {
+    id: copyFeedbackExpiry
+    interval: 2000
+    onTriggered: root.copyFeedback = null
   }
 
   Timer {
@@ -625,6 +665,9 @@ BarWidget {
           spacing: Style.space(2)
           visible: root.tab === "saplings"
           readonly property int rowGap: Style.space(8)
+          // Wide enough for every label, so feedback never resizes the button.
+          readonly property real copyWidth: Math.max(copyProbe.implicitWidth, copiedProbe.implicitWidth,
+            failedProbe.implicitWidth)
 
           DetailText {
             id: marketTitle
@@ -637,22 +680,45 @@ BarWidget {
             Column {
               required property var modelData
               required property int index
+              readonly property string note: Market.noteText(strings.t("market.note"), modelData, root.gp)
               width: marketSection.width
               topPadding: index ? marketSection.rowGap : 0
 
-              DetailText {
-                text: strings.t("market.rank").arg(I18n.formatNumber(index + 1)).arg(modelData.seed).arg(modelData.sapling)
-                font.bold: true
-              }
+              Item {
+                width: parent.width
+                implicitHeight: Math.max(lines.implicitHeight, copyButton.implicitHeight)
 
-              DetailText {
-                text: strings.t("market.prices").arg(root.gp(modelData.buy)).arg(root.gp(modelData.sell))
-              }
+                Column {
+                  id: lines
+                  anchors.left: parent.left
+                  anchors.right: copyButton.left
+                  anchors.rightMargin: Style.space(8)
+                  anchors.verticalCenter: parent.verticalCenter
 
-              DetailText {
-                text: strings.t("market.profit").arg(root.gp(modelData.quantity))
-                  .arg(root.gp(modelData.each)).arg(root.gp(modelData.total))
-                color: root.kindColors.herbs
+                  DetailText {
+                    text: strings.t("market.rank").arg(I18n.formatNumber(index + 1)).arg(modelData.seed).arg(modelData.sapling)
+                    font.bold: true
+                  }
+
+                  DetailText {
+                    text: strings.t("market.prices").arg(root.gp(modelData.buy)).arg(root.gp(modelData.sell))
+                  }
+
+                  DetailText {
+                    text: strings.t("market.profit").arg(root.gp(modelData.quantity))
+                      .arg(root.gp(modelData.each)).arg(root.gp(modelData.total))
+                    color: root.kindColors.herbs
+                  }
+                }
+
+                NotesButton {
+                  id: copyButton
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: marketSection.copyWidth
+                  text: root.copyLabel(note)
+                  onClicked: root.copyNote(note)
+                }
               }
             }
           }
@@ -660,6 +726,13 @@ BarWidget {
           DetailText {
             text: root.marketStatus()
             opacity: 0.7
+          }
+
+          Item {
+            visible: false
+            NotesButton { id: copyProbe; text: strings.t("market.copy") }
+            NotesButton { id: copiedProbe; text: strings.t("market.copied") }
+            NotesButton { id: failedProbe; text: strings.t("market.copyFailed") }
           }
         }
       }
@@ -709,6 +782,12 @@ BarWidget {
       font.pixelSize: Style.font.body
       font.features: { "tnum": 1 }
     }
+  }
+
+  component NotesButton: Button {
+    bordered: true
+    focusable: true
+    foreground: Commons.Color.popups.text
   }
 
   component Reading: Text {

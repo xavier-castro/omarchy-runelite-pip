@@ -72,6 +72,15 @@ The popup lists up to three seed and sapling trades with each one's buy and sell
 
 This assumes free watering and one sapling per seed. Recent trade volume gives a rough guide to turnover. Offers may take longer than an hour to fill.
 
+**Copy for Notes** beside each trade replaces the clipboard with that trade's two lines:
+
+```text
+Buy Yew seed · 10,315 gp
+Sell Yew sapling · 11,285 gp
+```
+
+The widget can't write to RuneLite's **Notes** panel, so paste it yourself. Click at the end of your notes, press Enter for a fresh line, then press Ctrl+V. The button shows **Copied** once `wl-copy` accepts the text, and **Copy failed** if it exits with an error or isn't installed. Notes keeps every paste, so pasting a trade twice adds it twice.
+
 ### Live Hitpoints and Prayer
 
 The widget automatically saves its snapshot path, herb route, and live-vitals port outside the plugin checkout in `~/.local/state/omarchy-runelite-pip/settings.json` (honoring `XDG_STATE_HOME`). If those keys disappear from the bar configuration, it restores them from this saved copy. Explicit bar settings always override saved values, including an empty route or `liveVitalsPort: 0`. Plugin updates leave this file intact.

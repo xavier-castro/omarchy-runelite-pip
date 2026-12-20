@@ -188,6 +188,18 @@ test('the real Wiki sample ranks papaya, maple and calquat saplings', () => {
   ]);
 });
 
+test('each real Wiki trade copies as two lines naming what to buy and sell', () => {
+  const { latest, hourly } = JSON.parse(fs.readFileSync(`${__dirname}/fixtures/wiki-prices.json`, 'utf8'));
+  const { trades } = market.rankedTrades(market.parsePrices(output(latest, hourly)), Date.parse('2026-12-19T04:05:00Z'));
+  const template = JSON.parse(fs.readFileSync(`${__dirname}/../i18n/en.json`, 'utf8'))['market.note'];
+  const gp = (value) => value.toLocaleString('en-US');
+  assert.deepEqual(plain(trades.map((trade) => market.noteText(template, trade, gp))), [
+    'Buy Papaya tree seed · 889 gp\nSell Papaya sapling · 1,737 gp',
+    'Buy Maple seed · 1,119 gp\nSell Maple sapling · 2,200 gp',
+    'Buy Calquat tree seed · 250 gp\nSell Calquat sapling · 902 gp',
+  ]);
+});
+
 test('prices refresh at most once a minute and never while a request runs', () => {
   assert.equal(market.shouldFetch(0, false, now), true);
   assert.equal(market.shouldFetch(now - 59000, false, now), false);

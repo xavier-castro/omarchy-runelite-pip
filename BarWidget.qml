@@ -468,7 +468,7 @@ BarWidget {
     bar: root.bar
     owner: root
     open: root.popupOpen
-    contentWidth: popup.fittedContentWidth(Style.space(402))
+    contentWidth: popup.fittedContentWidth(Style.space(402) + marketSection.copyWidth)
     contentHeight: popup.fittedContentHeight(tabs.implicitHeight + body.spacing + Style.space(204))
 
     Column {

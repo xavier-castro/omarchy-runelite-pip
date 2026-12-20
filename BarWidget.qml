@@ -167,8 +167,8 @@ BarWidget {
     copyFeedbackExpiry.restart()
   }
 
-  function copyLabel(note) {
-    if (copyFeedback?.note !== note) return strings.t("market.copy")
+  function copyLabel(note, label) {
+    if (copyFeedback?.note !== note) return label
     return strings.t(copyFeedback.ok ? "market.copied" : "market.copyFailed")
   }
 
@@ -469,7 +469,8 @@ BarWidget {
     owner: root
     open: root.popupOpen
     contentWidth: popup.fittedContentWidth(Style.space(402) + marketSection.copyWidth)
-    contentHeight: popup.fittedContentHeight(tabs.implicitHeight + body.spacing + Style.space(204))
+    contentHeight: popup.fittedContentHeight(tabs.implicitHeight + body.spacing + Style.space(204)
+      + marketSection.headerGrowth)
 
     Column {
       id: body
@@ -665,14 +666,34 @@ BarWidget {
           spacing: Style.space(2)
           visible: root.tab === "saplings"
           readonly property int rowGap: Style.space(8)
-          // Wide enough for every label, so feedback never resizes the button.
-          readonly property real copyWidth: Math.max(copyProbe.implicitWidth, copiedProbe.implicitWidth,
-            failedProbe.implicitWidth)
+          // Wide enough for every label, so feedback never resizes a button.
+          readonly property real copyWidth: Math.max(copyProbe.implicitWidth, copyAllProbe.implicitWidth,
+            copiedProbe.implicitWidth, failedProbe.implicitWidth)
+          // The header always reserves the button's height, so the popup stays one size.
+          readonly property real headerGrowth: Math.max(0, copyAllButton.implicitHeight - marketTitle.implicitHeight)
 
-          DetailText {
-            id: marketTitle
-            text: strings.t("market.title")
-            opacity: 0.7
+          Item {
+            width: parent.width
+            implicitHeight: Math.max(marketTitle.implicitHeight, copyAllButton.implicitHeight)
+
+            DetailText {
+              id: marketTitle
+              anchors.verticalCenter: parent.verticalCenter
+              width: parent.width - marketSection.copyWidth - Style.space(8)
+              text: strings.t("market.title")
+              opacity: 0.7
+            }
+
+            NotesButton {
+              id: copyAllButton
+              readonly property string note: Market.noteText(strings.t("market.note"), root.marketTrades.trades, root.gp)
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              width: marketSection.copyWidth
+              visible: root.marketTrades.trades.length >= 2
+              text: root.copyLabel(note, strings.t("market.copyAll"))
+              onClicked: root.copyNote(note)
+            }
           }
 
           Repeater {
@@ -680,7 +701,7 @@ BarWidget {
             Column {
               required property var modelData
               required property int index
-              readonly property string note: Market.noteText(strings.t("market.note"), modelData, root.gp)
+              readonly property string note: Market.noteText(strings.t("market.note"), [modelData], root.gp)
               width: marketSection.width
               topPadding: index ? marketSection.rowGap : 0
 
@@ -716,7 +737,7 @@ BarWidget {
                   anchors.right: parent.right
                   anchors.verticalCenter: parent.verticalCenter
                   width: marketSection.copyWidth
-                  text: root.copyLabel(note)
+                  text: root.copyLabel(note, strings.t("market.copy"))
                   onClicked: root.copyNote(note)
                 }
               }
@@ -731,6 +752,7 @@ BarWidget {
           Item {
             visible: false
             NotesButton { id: copyProbe; text: strings.t("market.copy") }
+            NotesButton { id: copyAllProbe; text: strings.t("market.copyAll") }
             NotesButton { id: copiedProbe; text: strings.t("market.copied") }
             NotesButton { id: failedProbe; text: strings.t("market.copyFailed") }
           }

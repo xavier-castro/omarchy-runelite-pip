@@ -62,24 +62,26 @@ The widget reads the selected client's private `$XDG_RUNTIME_DIR/runelite-pip-<p
 
 ### Seed to sapling estimates
 
-The popup lists up to three seed and sapling trades with each one's buy and sell price, batch size, and net profit per sapling and per batch. Mainstream training trees (maple, yew, magic, papaya, palm, dragonfruit, calquat and mahogany) rank ahead of the other varieties, then by batch profit. Prices come from the [OSRS Wiki real-time prices API](https://prices.runescape.wiki/) through `curl` on open, right-click, and every minute while the popup stays open. The list stays up during a refresh. It requests the last complete hour by timestamp, allowing five minutes for publication. It sends no character data.
+The popup lists up to three seed and sapling trades with each one's buy and sell price and net profit per sapling and per batch of 200. Mainstream training trees (maple, yew, magic, papaya, palm, dragonfruit, calquat and mahogany) rank ahead of the other varieties, then by batch profit. Prices come from the [OSRS Wiki real-time prices API](https://prices.runescape.wiki/) through `curl` on open, right-click, and every minute while the popup stays open. The list stays up during a refresh. It requests the last complete hour by timestamp, allowing five minutes for publication. It sends no character data.
 
 - For the seed and filled pot, budget the higher of the latest instant-buy price and the hourly average. For the sapling, use the lower of the latest instant-sell price and the hourly average. Subtract the 2% Grand Exchange tax, rounded down and capped at 5 million gp per item.
 - If a newer trade on the other side of the exchange suggests a higher cost or a lower sale price, use that more conservative price.
 - Require at least 25 units of each seed and sapling on each side of the market last hour to filter out thinly traded pairs.
-- Estimate the batch as a fifth of the smallest of last hour's instant seed buys, instant sapling sells and filled pot buys, at most 200. Reduce it for any purchases already made during your buy limit period.
+- Assume you buy 200 seeds and filled pots and sell 200 saplings, and rank by the profit on that batch.
 - Skip missing prices, trades more than 30 minutes old and hourly buckets that started more than 135 minutes ago. Show only a positive margin.
 
-This assumes free watering and one sapling per seed. Recent trade volume gives a rough guide to turnover. Offers may take longer than an hour to fill.
+This assumes free watering and one sapling per seed. A batch of 200 can take longer than an hour to fill, and longer still for a thinly traded pair.
 
-**Copy for Notes** beside each trade replaces the clipboard with that trade's two lines:
+**Copy for Notes** beside each trade replaces the clipboard with that trade's two lines, prices per item:
 
 ```text
-Buy Yew seed · 10,315 gp
-Sell Yew sapling · 11,285 gp
+Buy 200 Yew seed @ 10,315 gp
+Sell 200 Yew sapling @ 11,285 gp
 ```
 
-The widget can't write to RuneLite's **Notes** panel, so paste it yourself. Click at the end of your notes, press Enter for a fresh line, then press Ctrl+V. The button shows **Copied** once `wl-copy` accepts the text, and **Copy failed** if it exits with an error or isn't installed. Notes keeps every paste, so pasting a trade twice adds it twice.
+With two or more trades listed, **Copy all** beside the heading copies every trade in the listed order, a blank line apart, for a single paste.
+
+The widget can't write to RuneLite's **Notes** panel, so paste it yourself. Click at the end of your notes, press Enter for a fresh line, then press Ctrl+V. Each button shows **Copied** once `wl-copy` accepts the text, and **Copy failed** if it exits with an error or isn't installed. Notes keeps every paste, so pasting a trade twice adds it twice.
 
 ### Live Hitpoints and Prayer
 

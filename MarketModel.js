@@ -13,14 +13,14 @@ var MAX_TRADE_AGE = 30 * 60000
 var MAX_HOUR_AGE = 135 * 60000
 // Wiki timestamps can run slightly ahead of the local clock.
 var CLOCK_SKEW = 60000
-var BUY_LIMIT = 200
+// Every recommendation assumes buying this many seeds.
+var BATCH_SIZE = 200
 var POT = 5354
 var TAX_RATE = 0.02
 var TAX_CAP = 5000000
 var TOP_TRADES = 3
-// Minimum units traded on each side last hour and maximum share per batch.
+// Minimum units traded on each side last hour.
 var MIN_VOLUME = 25
-var VOLUME_SHARE = 0.2
 
 // Mainstream pairs are the trees players train on, which rank ahead of the rest.
 var SAPLINGS = [
@@ -127,8 +127,7 @@ function isTraded(side) {
 
 // The best seed -> sapling flips over the next hour, priced conservatively:
 // pay the higher of the latest and hourly buy prices, sell at the lower of the
-// latest and hourly sell prices. A batch takes a fifth of the seeds bought,
-// saplings sold and pots bought instantly last hour, within the buy limit.
+// latest and hourly sell prices. Every batch is BATCH_SIZE seeds.
 // Mainstream pairs rank first, then by batch profit, then table order.
 //   { state: "trade", trades: [{ seed, sapling, buy, pot, sell, quantity, each, total, tradedAt }] }
 //   { state: "none", trades: [] }   fresh prices, nothing profitable
@@ -158,13 +157,12 @@ function rankedTrades(prices, now) {
     var buy = Math.max(seed.price, seed.average)
     var sell = Math.min(sapling.price, sapling.average)
     var each = sell - tax(sell) - buy - potCost
-    var quantity = Math.min(BUY_LIMIT, Math.floor(VOLUME_SHARE * Math.min(seed.volume, sapling.volume, pot.volume)))
-    if (each <= 0 || quantity < 1) return
+    if (each <= 0) return
     candidates.push({
       index: index, mainstream: !!pair.mainstream,
       trade: {
         seed: pair.seed, sapling: pair.sapling, buy: buy, pot: potCost, sell: sell,
-        quantity: quantity, each: each, total: each * quantity,
+        quantity: BATCH_SIZE, each: each, total: each * BATCH_SIZE,
         tradedAt: Math.min(seed.tradedAt, sapling.tradedAt, pot.tradedAt)
       }
     })
@@ -179,11 +177,14 @@ function rankedTrades(prices, now) {
   return result(stale ? "stale" : "unavailable")
 }
 
-// A translated "Buy %1 · %2 gp\nSell %3 · %4 gp" filled in one pass, so an
-// item name can never be read as a later placeholder.
-function noteText(template, trade, gp) {
-  var values = [trade.seed, gp(trade.buy), trade.sapling, gp(trade.sell)]
-  return template.replace(/%([1-4])/g, function (match, number) { return values[number - 1] })
+// A translated "Buy %1 %2 @ %3 gp\nSell %1 %4 @ %5 gp" for each trade, a blank
+// line apart. Each is filled in one pass, so an item name can never be read as
+// a later placeholder.
+function noteText(template, trades, gp) {
+  return trades.map(function (trade) {
+    var values = [gp(trade.quantity), trade.seed, gp(trade.buy), trade.sapling, gp(trade.sell)]
+    return template.replace(/%([1-5])/g, function (match, number) { return values[number - 1] })
+  }).join("\n\n")
 }
 
 function shouldFetch(fetchedAt, running, now) {

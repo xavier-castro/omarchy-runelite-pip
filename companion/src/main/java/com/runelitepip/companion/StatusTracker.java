@@ -107,6 +107,7 @@ final class StatusTracker
 			+ ",\"doses\":" + doses
 			+ ",\"surgeAt\":" + (nmz ? surgeAt : null)
 			+ ",\"idleSince\":" + idleSince
+			+ ",\"active\":" + (wasActive && idleSince == null)
 			+ "}";
 	}
 }

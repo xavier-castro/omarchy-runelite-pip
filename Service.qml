@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Commons as Commons
 import "Model.js" as Model
+import "MouseModel.js" as Mouse
 
 // Shows a live picture-in-picture of your RuneLite client while its
 // workspace is out of sight. Nothing to configure: it mounts with the shell,
@@ -35,16 +36,48 @@ Item {
   // Where the user left the PiP, as fractions of the screen; null means the
   // bottom-right default. Read once at start and written when a gesture ends.
   property var placement: null
-  readonly property string statePath: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state")
-    + "/omarchy-runelite-pip/state.json"
+  readonly property string stateDirectory: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state")
+    + "/omarchy-runelite-pip/"
 
   FileView {
     id: store
-    path: root.statePath
+    path: root.stateDirectory + "state.json"
     printErrors: false
     onLoaded: root.placement = Model.parseState(text())
     onLoadFailed: root.placement = null
   }
+
+  property var mouseState: null
+  property bool mouseWriteFailed: false
+
+  FileView {
+    id: mouseStore
+    path: root.stateDirectory + "mouse-profiles"
+    printErrors: false
+    atomicWrites: true
+    blockWrites: true
+    onLoaded: root.mouseState = Mouse.parse(text())
+    onLoadFailed: error => {
+      if (!root.mouseWriteFailed && error === FileViewError.FileNotFound) root.saveMouse(Mouse.defaults())
+    }
+    onSaved: {
+      root.mouseState = Mouse.parse(text())
+      root.mouseWriteFailed = false
+    }
+    onSaveFailed: {
+      root.mouseWriteFailed = true
+      reload()
+    }
+  }
+
+  function saveMouse(state) {
+    if (state !== mouseState) mouseStore.setText(Mouse.serialize(state))
+  }
+
+  function resetMouse() { saveMouse(Mouse.reset(mouseState)) }
+  function cycleMouse(steps) { saveMouse(Mouse.cycle(mouseState, steps)) }
+  function selectMouse(index) { saveMouse(Mouse.select(mouseState, index)) }
+  function assignMouse(button, key) { saveMouse(Mouse.assign(mouseState, button, key)) }
 
   readonly property var game: Model.pickGame(hyprClients)
   readonly property bool wanted: Model.shouldShow(game, hyprMonitors)

@@ -10,6 +10,7 @@ import qs.Commons as Commons
 import "StatusModel.js" as Status
 import "Model.js" as Model
 import "MarketModel.js" as Market
+import "MouseModel.js" as Mouse
 
 BarWidget {
   id: root
@@ -69,6 +70,11 @@ BarWidget {
     ? strings.t("status.summary").replace("%1", timerSummary).replace("%2", vitals) : timerSummary
 
   property var service: null
+  readonly property var mouseState: service?.mouseState ?? null
+  readonly property var mouseProfile: mouseState ? mouseState.profiles[mouseState.selected] : null
+  readonly property string mouseName: mouseProfile ? strings.t("mouse." + mouseProfile.name) : strings.t("status.unavailable")
+  readonly property string mouseSummary: !mouseProfile || mouseProfile.name === "off" ? mouseName
+    : strings.t("mouse.pair").arg(mouseName).arg(mouseProfile.mouse4).arg(mouseProfile.mouse5)
   readonly property bool canLookUpService: !!bar && !!bar.shell && typeof bar.shell.serviceFor === "function"
   readonly property string companionPath: Status.livePath(Quickshell.env("XDG_RUNTIME_DIR") || "", game ? game.pid : 0)
   readonly property var liveContext: companionFile.sample && now - companionFile.sample.tickTs <= Status.LIVE_MAX_AGE
@@ -397,8 +403,11 @@ BarWidget {
     }
   }
 
+  Timer { id: mouseFeedback; interval: 1200 }
+
   WidgetButton {
     id: button
+    property int wheelRemainder: 0
     anchors.fill: parent
     bar: root.bar
     labelVisible: false
@@ -406,7 +415,16 @@ BarWidget {
     fixedWidth: button.vertical ? button.barSize : pill.implicitWidth + 2 * button.scaledHorizontalMargin
     fixedHeight: button.vertical ? pill.implicitWidth + 2 * button.scaledHorizontalMargin : button.barSize
     tooltipText: strings.t("status.tooltip").replace("%1", strings.t("account." + root.pillState.account))
-      .replace("%2", root.summary)
+      .replace("%2", root.summary).replace("%3", root.mouseSummary)
+    onWheelMoved: function(delta) {
+      if (!root.mouseState) return
+      var wheel = Util.wheelSteps(wheelRemainder, delta)
+      wheelRemainder = wheel.remainder
+      if (!wheel.steps) return
+      root.service.cycleMouse(-wheel.steps)
+      mouseFeedback.restart()
+      if (bar && tooltipHovered) bar.showTooltip(button, tooltipText)
+    }
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton) root.popupOpen = !root.popupOpen
       else if (mouseButton === Qt.MiddleButton) root.openGame()
@@ -479,6 +497,13 @@ BarWidget {
 
           Behavior on color { ColorAnimation { duration: Style.duration(200) } }
           Behavior on border.color { ColorAnimation { duration: Style.duration(200) } }
+        }
+
+        Reading {
+          visible: mouseFeedback.running
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.service?.mouseWriteFailed ? strings.t("mouse.saveFailed") : root.mouseName
+          color: button.foreground
         }
 
         Repeater {
@@ -556,7 +581,8 @@ BarWidget {
     bar: root.bar
     owner: root
     open: root.popupOpen
-    contentWidth: popup.fittedContentWidth(Style.space(402) + marketSection.copyWidth)
+    contentWidth: popup.fittedContentWidth(Math.max(Style.space(402) + marketSection.copyWidth,
+      tabs.implicitWidth + 2 * popup.padding + Style.space(8)))
     contentHeight: popup.fittedContentHeight(tabs.implicitHeight + body.spacing + Style.space(204)
       + marketSection.headerGrowth)
 
@@ -573,7 +599,8 @@ BarWidget {
           { value: "player", label: strings.t("tab.player") },
           { value: "timers", label: strings.t("tab.timers") },
           { value: "farming", label: strings.t("tab.farming") },
-          { value: "saplings", label: strings.t("tab.saplings") }
+          { value: "saplings", label: strings.t("tab.saplings") },
+          { value: "mouse", label: strings.t("tab.mouse").arg(root.mouseName) }
         ]
         value: root.tab
         onChanged: function(value) { root.tab = value }
@@ -621,6 +648,7 @@ BarWidget {
           - (farmTools.visible ? farmTools.height + body.spacing : 0)
         contentWidth: width
         contentHeight: root.tab === "player" ? playerTab.implicitHeight
+          : root.tab === "mouse" ? mouseTab.implicitHeight
           : root.tab === "timers" ? timersTab.implicitHeight
           : root.tab === "saplings" ? marketSection.implicitHeight
           : farmViews.value === "crops" ? farmingTab.implicitHeight : guide.implicitHeight
@@ -632,6 +660,80 @@ BarWidget {
           target: root
           function onTabChanged() { scroll.contentY = 0 }
           function onPopupOpenChanged() { scroll.contentY = 0 }
+        }
+
+        Column {
+          id: mouseTab
+          width: parent.width
+          spacing: Style.space(6)
+          visible: root.tab === "mouse"
+          readonly property bool editable: !!root.mouseProfile && root.mouseProfile.name !== "off"
+
+          ButtonGroup {
+            anchors.horizontalCenter: parent.horizontalCenter
+            focusable: false
+            options: root.mouseState ? root.mouseState.profiles.map(function(profile, index) {
+              return { value: String(index), label: strings.t("mouse." + profile.name) }
+            }) : []
+            value: String(root.mouseState?.selected ?? "")
+            onChanged: value => root.service.selectMouse(Number(value))
+          }
+
+          DetailText {
+            visible: !mouseTab.editable || !!root.service?.mouseWriteFailed
+            horizontalAlignment: Text.AlignHCenter
+            text: root.service?.mouseWriteFailed ? strings.t("mouse.saveFailed")
+              : strings.t(root.mouseProfile ? "mouse.passThrough" : "mouse.unavailable")
+          }
+
+          Item {
+            visible: mouseTab.editable
+            width: parent.width
+            implicitHeight: mouseButtons.implicitHeight
+
+            ButtonGroup {
+              id: mouseButtons
+              anchors.centerIn: parent
+              focusable: false
+              options: mouseTab.editable ? [
+                { value: "mouse4", label: strings.t("mouse.button4").arg(root.mouseProfile.mouse4) },
+                { value: "mouse5", label: strings.t("mouse.button5").arg(root.mouseProfile.mouse5) }
+              ] : []
+              value: "mouse4"
+              onChanged: value => mouseButtons.value = value
+            }
+
+            Button {
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              visible: mouseTab.editable && Mouse.modified(root.mouseState)
+              text: strings.t("mouse.reset")
+              bordered: true
+              foreground: Commons.Color.popups.text
+              onClicked: root.service.resetMouse()
+            }
+          }
+
+          Flow {
+            id: keyPicker
+            width: parent.width
+            spacing: Style.space(3)
+            Repeater {
+              model: root.popupOpen && mouseTab.visible && mouseTab.editable ? Mouse.KEYS : []
+              Button {
+                required property string modelData
+                readonly property int columns: modelData.length > 3 ? 3 : 12
+                width: Math.floor((keyPicker.width + keyPicker.spacing) / columns) - keyPicker.spacing
+                horizontalPadding: Style.space(2)
+                verticalPadding: Style.space(2)
+                bordered: true
+                foreground: Commons.Color.popups.text
+                text: modelData
+                selected: !!root.mouseProfile && root.mouseProfile[mouseButtons.value] === modelData
+                onClicked: root.service.assignMouse(mouseButtons.value, modelData)
+              }
+            }
+          }
         }
 
         Column {

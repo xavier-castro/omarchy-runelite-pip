@@ -4,7 +4,7 @@ An Omarchy shell plugin that keeps an eye on your RuneLite client. When RuneLite
 
 Forked from [ricardofelixb/omarchy-game-pip](https://github.com/ricardofelixb/omarchy-game-pip), which does the same for Steam games.
 
-The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. The optional **OSRS Status** pill shows an account status dot and up to two readings at a time. Click it for **Player**, **Timers**, **Farming** and **Saplings**.
+The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. The optional **OSRS Status** pill shows an account status dot and up to two readings at a time. Click it for **Player**, **Timers**, **Farming**, **Saplings** and **Mouse**.
 
 ## Install
 
@@ -73,6 +73,35 @@ Routine reminders stay in the popup during combat and Nightmare Zone. The herb c
 - **Left-click** opens the relevant tab. **Player** shows current readings. **Timers** shows the herb route, patch states, tracked daily rewards and the 00:00 UTC reset. After reset, the widget assumes tracked rewards are available and flags old data until the next export. Scroll for longer lists. **Farming** recommends crops by patch. **Saplings** ranks the top three trades.
 - **Middle-click** focuses the last RuneLite client or opens Bolt.
 - **Right-click** rereads the export and refreshes vitals and eligible market prices. It cannot force a RuneLite export.
+- **Scroll** down for the next mouse profile or up for the previous one. The pill briefly shows the new name.
+
+### Mouse profiles
+
+Open **Mouse** in the popup to switch profiles. To change a binding, select **Mouse 4** or **Mouse 5** and click a key. **Reset** restores the selected profile's two original keys. Hover over the pill to see the current pair.
+
+| Profile | Mouse 4 | Mouse 5 |
+| --- | --- | --- |
+| Default | E | F5 |
+| Combat | F1 | F2 |
+| Skilling | Shift | Space |
+| Banking | Escape | Shift |
+| Off | Normal | Normal |
+
+Each press sends one key tap to the focused RuneLite game window. Shift is a tap too. Off, other windows, and missing or invalid profile data leave both buttons unchanged. The service saves the selection and edits for all bars in `$XDG_STATE_HOME/omarchy-runelite-pip/mouse-profiles`. The state directory defaults to `~/.local/state`.
+
+#### Connect Hyprland once
+
+The widget needs a Hyprland Lua binding to send keys. If you already have RuneLite bindings, keep your `is_runelite_main(window)` check and `RUNELITE_MICE` device list. Replace the two fixed side-button bindings in `~/.config/hypr/runelite.lua` with the following code.
+
+```lua
+local config = os.getenv("XDG_CONFIG_HOME") or (os.getenv("HOME") .. "/.config")
+local profiles = loadfile(config .. "/omarchy/plugins/xavier-castro.runelite-pip/mouse-profiles.lua")
+if profiles then
+  profiles()(o.bind, is_runelite_main, RUNELITE_MICE)
+end
+```
+
+Run `hyprctl reload` once. Profile changes take effect on the next press without reloading.
 
 ### Optional live companion
 

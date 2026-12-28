@@ -27,10 +27,13 @@ The write happens on a background thread. The plugin writes a `0600` temp file n
 | `absorption` | Absorption points, 0 to 1000. `null` outside NMZ | varbit 3956 |
 | `doses` | Absorption doses in the inventory, 0 to 112. `null` outside NMZ or when the inventory is not loaded | items 11734 to 11737, Absorption (4) to (1) |
 | `surgeAt` | When the last Power surge spawned, epoch ms. `null` until one spawns, and cleared when you leave NMZ | game or spam message `A power-up has spawned: Power surge` after tag removal |
-| `idleSince` | When your character stopped doing something, epoch ms: 5 ticks without an animation, a target or combat after any of them. `null` while active, before any activity, and after fresh keyboard or mouse input | `Actor.getAnimation`, `Actor.getInteracting`, combat above |
-| `active` | Your character did something within the last 5 ticks: an animation, a target or combat, with no keyboard or mouse input after it. `false` before any activity, once `idleSince` is set, and after fresh input | same as `idleSince` |
+| `idleSince` | Time in epoch ms when five ticks passed without activity after an action. `null` before the first action, while active or after new input | `Actor.getAnimation`, `Actor.getInteracting`, combat and farming |
+| `active` | The last action was within five ticks. Input clears this flag except during a confirmed farming action | same as `idleSince` |
+| `activity` | Optional farming action outside combat. One of `plantSeeds`, `potSeeds`, `waterSeedlings`, `plantSaplings`, `rake`, `compost`, `harvest`, `fillPots`, `curePlants` or `waterPlants` | Local player animations, inventory changes and Farming XP |
 
-Older builds omit `active`, and the widget reads that as activity unconfirmed.
+The companion catches local `AnimationChanged` events between game ticks. It recognizes picking fruit, bushes, herbs and flowers. Digging alone cannot confirm an allotment harvest. It recognizes potting when a filled pot and seed become the matching seedling, and watering when a seedling becomes its watered version. Planting a sapling requires both a consumed sapling and a Farming XP gain on the same tick. Bank updates suppress inventory detection. Inventory contents and XP stay in memory.
+
+Older builds can omit `activity` or `active`. The widget ignores unknown action names and treats missing `active` as unconfirmed.
 
 The file holds no account name, player name, location or chat text.
 

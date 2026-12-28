@@ -490,6 +490,39 @@ test('fresh live activity shows the account as active', () => {
   assert.equal(state.tone, 'quiet');
 });
 
+test('confirmed farming replaces idle time without adding a bar reading or hiding alerts', () => {
+  const translations = JSON.parse(fs.readFileSync(`${__dirname}/../i18n/en.json`, 'utf8'));
+  for (const activity of ['plantSeeds', 'potSeeds', 'waterSeedlings', 'plantSaplings', 'rake',
+    'compost', 'harvest', 'fillPots', 'curePlants', 'waterPlants']) {
+    const state = pill({ live: live({ active: true, activity }), notices: { idle: now - minute } });
+    assert.equal(state.account, 'active');
+    assert.equal(state.details.activity, activity);
+    assert.ok(translations['activity.' + activity]);
+    assert.equal(state.details.idleMs, null);
+    assert.deepEqual(state.shown, []);
+  }
+  const alert = pill({ live: live({ active: true, activity: 'potSeeds', logoutMs: 30000 }) });
+  assert.deepEqual(alert.shown, ['logout:0:30']);
+  assert.equal(alert.tone, 'danger');
+});
+
+test('only a fresh active companion outside combat can name a known action', () => {
+  const sample = { active: true, activity: 'plantSaplings' };
+  for (const activity of [undefined, null, 'unknown', 'constructor', ['plantSeeds'], '<b>plantSeeds</b>', 42]) {
+    const state = pill({ live: live({ active: true, activity }) });
+    assert.equal(state.account, 'active');
+    assert.equal(state.details.activity, null);
+    assert.equal(state.details.idleMs, null);
+  }
+  for (const input of [
+    { running: false, live: live(sample) },
+    { live: { ...live(sample), tickTs: now - 5001 } },
+    { live: live({ activity: sample.activity }) },
+    { live: live({ ...sample, active: false, idleSince: now - minute }) },
+    { live: live({ ...sample, combat: true, logoutMs: null }) },
+  ]) assert.equal(pill(input).details.activity, null);
+});
+
 test('idle and combat follow the existing rules, and combat outranks activity', () => {
   assert.equal(pill({ notices: { idle: now - minute } }).account, 'idle');
   assert.equal(pill({ live: live({ idleSince: now - 10 * second }) }).account, 'idle');

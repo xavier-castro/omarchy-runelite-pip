@@ -23,10 +23,12 @@ import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.AnimationChanged;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.HitsplatApplied;
+import net.runelite.api.events.ItemContainerChanged;
 
 public class PipCompanionPluginTest
 {
@@ -48,6 +50,7 @@ public class PipCompanionPluginTest
 	private Item[] inventory = {};
 	private Actor playerTarget;
 	private int animation = -1;
+	private int farmingXp = 1000;
 
 	private final Player player = proxy(Player.class, (name, args) ->
 	{
@@ -76,6 +79,8 @@ public class PipCompanionPluginTest
 				return args[0] == Skill.HITPOINTS ? 99 : 74;
 			case "getTickCount":
 				return tick;
+			case "getSkillExperience":
+				return farmingXp;
 			case "getGameState":
 				return gameState;
 			case "getTopLevelWorldView":
@@ -110,6 +115,9 @@ public class PipCompanionPluginTest
 		new PipCompanionPluginTest().stoppedAnimationMarksIdleAfterActivityTicks();
 		new PipCompanionPluginTest().endedCombatMarksIdleAfterActivityTicks();
 		new PipCompanionPluginTest().resumedActivityOrInputClearsIdle();
+		new PipCompanionPluginTest().capturesBriefLocalFarmingActions();
+		new PipCompanionPluginTest().tracksSeedlingsThroughRapidClicksAndExpires();
+		new PipCompanionPluginTest().distinguishesPlantingFromBankingAndGrowth();
 		dosesCountEachAbsorptionPotionAndClampToFullInventory();
 
 		if (!failures.isEmpty())
@@ -317,6 +325,151 @@ public class PipCompanionPluginTest
 		check("idle stays clear after input until activity resumes", "null", idleSince());
 		check("activity stays unconfirmed after input until it resumes", "false", active());
 		plugin.shutDown();
+	}
+
+	private void capturesBriefLocalFarmingActions() throws Exception
+	{
+		start();
+		AnimationChanged other = new AnimationChanged();
+		other.setActor(proxy(Player.class, (name, args) -> 2291));
+		plugin.onAnimationChanged(other);
+		tick();
+		check("other player planting", LOBBY, json());
+		becomeIdle();
+		briefAnimation(2291);
+		tick();
+		check("dibbing between ticks clears idle", action("plantSeeds"), json());
+		briefAnimation(10721);
+		tick();
+		check("barbarian planting", action("plantSeeds"), json());
+		animation = 2273;
+		tick();
+		check("raking replaces planting", action("rake"), json());
+		animation = 879;
+		tick();
+		check("unrelated action clears farming", ACTIVE_LOBBY, json());
+		briefAnimation(8197);
+		tick();
+		check("bottomless compost", action("compost"), json());
+		briefAnimation(2282);
+		tick();
+		check("picking herbs", action("harvest"), json());
+		briefAnimation(830);
+		tick();
+		check("ordinary digging is active but not specific to farming", ACTIVE_LOBBY, json());
+		briefAnimation(2293);
+		playerTarget = npc(new String[]{"Attack"}, player);
+		tick();
+		check("combat hides farming", false, json().contains("\"activity\""));
+		briefAnimation(2291);
+		gameState(GameState.LOGIN_SCREEN);
+		playerTarget = null;
+		gameState = GameState.LOGGED_IN;
+		tick();
+		check("logout discards pending action", LOBBY, json());
+		plugin.shutDown();
+	}
+
+	private void tracksSeedlingsThroughRapidClicksAndExpires() throws Exception
+	{
+		start();
+		Item pot = new Item(5354, 1);
+		Item maple = new Item(5360, 1);
+		inventory = new Item[]{pot, pot, new Item(5314, 2)};
+		tick();
+		inventory = new Item[]{pot, maple, new Item(5314, 1)};
+		tick();
+		check("seed and filled pot consumed", action("potSeeds"), json());
+		keyboardIdle = 0;
+		tick();
+		check("click gap stays active", "true", active());
+		check("click gap keeps action", true, json().contains("\"activity\":\"potSeeds\""));
+		keyboardIdle = 100;
+		inventory = new Item[]{maple, maple};
+		tick();
+		check("last seed planted", action("potSeeds"), json());
+		animation = 2293;
+		inventory = new Item[]{new Item(5366, 1), new Item(5366, 1)};
+		tick();
+		check("watering several seedlings beats generic watering", action("waterSeedlings"), json());
+		tick();
+		check("continued watering keeps the specific action", action("waterSeedlings"), json());
+		animation = -1;
+		for (int i = 1; i < StatusTracker.ACTIVITY_IDLE_TICKS; i++)
+		{
+			tick();
+			check("brief gap", action("waterSeedlings"), json());
+		}
+		tick();
+		check("label expires", false, json().contains("\"activity\""));
+		check("ordinary idle resumes", true, !"null".equals(idleSince()));
+
+		briefAnimation(2291);
+		tick();
+		for (int i = 0; i < StatusTracker.ACTIVITY_IDLE_TICKS; i++)
+		{
+			keyboardIdle--;
+			tick();
+		}
+		check("clicks alone cannot extend planting", "false", active());
+		check("fresh input prevents an idle alert", "null", idleSince());
+		plugin.shutDown();
+	}
+
+	private void distinguishesPlantingFromBankingAndGrowth() throws Exception
+	{
+		start();
+		Item dry = new Item(21469, 1);
+		Item watered = new Item(21473, 1);
+		Item sapling = new Item(21477, 1);
+		inventory = new Item[]{dry, watered};
+		tick();
+		check("initial inventory", LOBBY, json());
+		inventory = new Item[]{watered, dry};
+		tick();
+		check("rearranged inventory", LOBBY, json());
+		inventory = new Item[]{watered, watered};
+		plugin.onItemContainerChanged(new ItemContainerChanged(95, null));
+		tick();
+		check("bank exchange", LOBBY, json());
+		inventory = new Item[]{sapling, sapling};
+		tick();
+		check("passive growth", LOBBY, json());
+		inventory = new Item[]{sapling};
+		tick();
+		check("sapling removed without xp", LOBBY, json());
+		farmingXp++;
+		tick();
+		check("xp alone", LOBBY, json());
+		farmingXp++;
+		inventory = new Item[]{};
+		tick();
+		check("planted even when pot breaks", action("plantSaplings"), json());
+
+		inventory = new Item[]{sapling};
+		tick();
+		gameState(GameState.HOPPING);
+		gameState = GameState.LOGGED_IN;
+		farmingXp++;
+		inventory = new Item[]{};
+		tick();
+		check("world hop clears the action and inventory baseline", LOBBY, json());
+		plugin.shutDown();
+	}
+
+	private void briefAnimation(int id)
+	{
+		AnimationChanged event = new AnimationChanged();
+		event.setActor(player);
+		animation = id;
+		plugin.onAnimationChanged(event);
+		animation = -1;
+		plugin.onAnimationChanged(event);
+	}
+
+	private static String action(String name)
+	{
+		return ACTIVE_LOBBY.replace("\"active\"", "\"activity\":\"" + name + "\",\"active\"");
 	}
 
 	private void becomeIdle() throws Exception

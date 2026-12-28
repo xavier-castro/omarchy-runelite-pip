@@ -49,11 +49,13 @@ A small dot at the start of the pill shows the account state. Hover over the pil
 | --- | --- |
 | Hollow, muted | Offline. RuneLite is closed or logged out. |
 | Solid, muted | Online. Logging in alone does not confirm activity. |
-| Green | Active. The companion saw an animation, a target or combat within the last 5 ticks, with no keyboard or mouse input after it. |
+| Green | Active. The companion detected an animation, a target, combat or a farming action within the last 5 ticks. |
 | Amber | Idle, by the idle rule below. |
 | Red | In combat, by the combat rule below. |
 
 Without the [companion](#optional-live-companion), the dot is never green. A companion update older than five seconds leaves activity unconfirmed.
+
+Hover over the dot or open **Player** to see when you plant seeds in patches or pots, water seedlings or plant saplings. The companion also recognizes raking, filling pots, composting, watering, curing plants and some harvesting animations. Clicks between repeats keep the label visible for up to five ticks after the last action. A seedling growing into a sapling on its own does not count.
 
 ### Alerts and readings
 
@@ -64,7 +66,7 @@ For Power Surge alerts in your usual client, enable **Nightmare Zone → Power s
 | Nightmare Zone | The flask counts absorption doses in your inventory. The shield shows a low absorption warning such as `<50`, or exact points with the companion. |
 | Power Surge drops | A bolt for 30 seconds after the drop. Low absorption keeps first place. The alert does not track pickups. |
 | Combat | HP and Prayer, with a red border and aura. Low HP outside NMZ glows brighter. With only the standard feeds, missing HP or active prayer suggests combat outside NMZ. |
-| Idle | A yellow border and glow show how long your character has been idle. The timer starts when Idle Notifier sends an alert or the companion detects three seconds without an animation, target or combat after an action. The widget ignores earlier alerts when the companion reports new activity or input. The ring follows the client's timeout. Standing still before your first action stays quiet. |
+| Idle | A yellow border and glow show how long your character has been idle. The timer starts when Idle Notifier sends an alert or the companion detects three seconds without further activity after an action. The widget ignores earlier alerts when the companion reports new activity or input. The ring follows the client's timeout. Standing still before your first action stays quiet. |
 | Logout approaching | A red countdown for the last minute with the companion, or about 20 seconds after Idle Notifier's warning. |
 | Quiet | Herbs ready or due within five minutes, a new top sapling estimate for 30 seconds after a manual refresh, or the number of tracked dailies to claim. Otherwise only the status dot, with no pill background. |
 

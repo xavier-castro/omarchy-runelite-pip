@@ -23,10 +23,12 @@ import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
+import net.runelite.api.events.AnimationChanged;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.HitsplatApplied;
+import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
@@ -36,8 +38,8 @@ import org.slf4j.LoggerFactory;
 
 @PluginDescriptor(
 	name = "PiP Companion",
-	description = "Writes combat, idle and Nightmare Zone status to a private local file for the RuneLite PiP status pill",
-	tags = {"pip", "status", "idle", "nmz"}
+	description = "Writes farming, combat, idle and Nightmare Zone status to a private local file for the RuneLite PiP status pill",
+	tags = {"pip", "status", "idle", "nmz", "farming"}
 )
 public class PipCompanionPlugin extends Plugin
 {
@@ -46,6 +48,7 @@ public class PipCompanionPlugin extends Plugin
 	private static final int[] NMZ_MAP_REGION = {9033};
 	private static final int ABSORPTION_VARBIT = 3956;
 	private static final int INVENTORY = 93;
+	private static final int BANK = 95;
 
 	@Inject
 	private Client client;
@@ -55,6 +58,12 @@ public class PipCompanionPlugin extends Plugin
 	private ExecutorService writer;
 	private Path statusFile;
 	private boolean wasInNmz;
+	private FarmingActivity animationActivity;
+	private int currentAnimation = -1;
+	private int pendingAnimation = -1;
+	private Item[] previousInventory;
+	private int previousFarmingXp;
+	private boolean bankChanged;
 
 	@Override
 	protected void startUp()
@@ -77,8 +86,7 @@ public class PipCompanionPlugin extends Plugin
 	@Override
 	protected void shutDown() throws InterruptedException
 	{
-		tracker.reset();
-		wasInNmz = false;
+		reset();
 		if (writer == null)
 		{
 			return;
@@ -95,9 +103,39 @@ public class PipCompanionPlugin extends Plugin
 		GameState state = event.getGameState();
 		if (state != GameState.LOGGED_IN && state != GameState.LOADING)
 		{
-			tracker.reset();
-			wasInNmz = false;
+			reset();
 			removeStatus();
+		}
+	}
+
+	private void reset()
+	{
+		tracker.reset();
+		wasInNmz = false;
+		animationActivity = null;
+		currentAnimation = -1;
+		pendingAnimation = -1;
+		previousInventory = null;
+		bankChanged = false;
+	}
+
+	@Subscribe
+	public void onAnimationChanged(AnimationChanged event)
+	{
+		Actor actor = event.getActor();
+		if (actor != null && actor == client.getLocalPlayer() && client.getGameState() == GameState.LOGGED_IN
+			&& actor.getAnimation() != -1)
+		{
+			pendingAnimation = actor.getAnimation();
+		}
+	}
+
+	@Subscribe
+	public void onItemContainerChanged(ItemContainerChanged event)
+	{
+		if (event.getContainerId() == BANK)
+		{
+			bankChanged = true;
 		}
 	}
 
@@ -145,7 +183,12 @@ public class PipCompanionPlugin extends Plugin
 		boolean combat = tracker.inCombat(tick);
 		int idleTicks = Math.min(client.getKeyboardIdleTicks(), client.getMouseIdleTicks());
 		long nowMs = System.currentTimeMillis();
-		tracker.onTick(nowMs, combat || local.getAnimation() != -1 || local.getInteracting() != null, idleTicks);
+		ItemContainer inventory = client.getItemContainer(INVENTORY);
+		Item[] items = inventory == null ? null : inventory.getItems();
+		int animation = pendingAnimation == -1 ? local.getAnimation() : pendingAnimation;
+		FarmingActivity activity = farmingActivity(items, animation, combat);
+		pendingAnimation = -1;
+		tracker.onTick(nowMs, combat || animation != -1 || local.getInteracting() != null, idleTicks, activity);
 		String json = tracker.toJson(
 			nowMs,
 			client.getBoostedSkillLevel(Skill.HITPOINTS), client.getRealSkillLevel(Skill.HITPOINTS),
@@ -155,8 +198,26 @@ public class PipCompanionPlugin extends Plugin
 			client.getIdleTimeout(),
 			nmz,
 			nmz ? client.getVarbitValue(ABSORPTION_VARBIT) : null,
-			nmz ? inventoryDoses() : null);
+			nmz && items != null ? StatusTracker.doses(Arrays.stream(items).mapToInt(Item::getId).toArray()) : null);
 		writeStatus(json);
+	}
+
+	private FarmingActivity farmingActivity(Item[] items, int animation, boolean combat)
+	{
+		int xp = client.getSkillExperience(Skill.FARMING);
+		FarmingActivity activity = bankChanged || combat ? null
+			: FarmingActivity.fromInventory(previousInventory, items, xp > previousFarmingXp);
+		previousInventory = items;
+		previousFarmingXp = xp;
+		bankChanged = false;
+		if (activity == null && !combat)
+		{
+			activity = pendingAnimation == -1 && animation == currentAnimation
+				? animationActivity : FarmingActivity.fromAnimation(animation);
+		}
+		currentAnimation = animation;
+		animationActivity = animation == -1 ? null : activity;
+		return activity;
 	}
 
 	private boolean inNmz()
@@ -165,16 +226,6 @@ public class PipCompanionPlugin extends Plugin
 		return local != null
 			&& local.getWorldLocation().getPlane() > 0
 			&& Arrays.equals(client.getTopLevelWorldView().getMapRegions(), NMZ_MAP_REGION);
-	}
-
-	private Integer inventoryDoses()
-	{
-		ItemContainer inventory = client.getItemContainer(INVENTORY);
-		if (inventory == null)
-		{
-			return null;
-		}
-		return StatusTracker.doses(Arrays.stream(inventory.getItems()).mapToInt(Item::getId).toArray());
 	}
 
 	private static boolean isFightingBack(Player local)

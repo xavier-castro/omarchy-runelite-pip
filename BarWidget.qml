@@ -86,6 +86,7 @@ BarWidget {
     dailies: trackedDailies
   })
   readonly property var context: pillState.details
+  readonly property string activityLabel: context.activity ? strings.t("activity." + context.activity) : ""
   property string tab: "player"
   readonly property real alertBorder: Math.max(1.5, Style.spaceReal(1.5))
   readonly property var toneStyles: ({
@@ -414,8 +415,9 @@ BarWidget {
     hasVisualContent: true
     fixedWidth: button.vertical ? button.barSize : pill.implicitWidth + 2 * button.scaledHorizontalMargin
     fixedHeight: button.vertical ? pill.implicitWidth + 2 * button.scaledHorizontalMargin : button.barSize
-    tooltipText: strings.t("status.tooltip").replace("%1", strings.t("account." + root.pillState.account))
+    tooltipText: strings.t("status.tooltip").replace("%1", root.activityLabel || strings.t("account." + root.pillState.account))
       .replace("%2", root.summary).replace("%3", root.mouseSummary)
+    onTooltipTextChanged: if (bar && tooltipHovered && !root.popupOpen) bar.showTooltip(button, tooltipText)
     onWheelMoved: function(delta) {
       if (!root.mouseState) return
       var wheel = Util.wheelSteps(wheelRemainder, delta)
@@ -423,7 +425,6 @@ BarWidget {
       if (!wheel.steps) return
       root.service.cycleMouse(-wheel.steps)
       mouseFeedback.restart()
-      if (bar && tooltipHovered) bar.showTooltip(button, tooltipText)
     }
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton) root.popupOpen = !root.popupOpen
@@ -788,10 +789,10 @@ BarWidget {
           }
 
           DetailRow {
-            visible: root.context.idleMs !== null && !root.context.combat
-            kind: "idle"
-            label: strings.t("player.idle")
-            value: Status.clock(Math.floor((root.context.idleMs ?? 0) / 1000))
+            visible: !!root.activityLabel || (root.context.idleMs !== null && !root.context.combat)
+            kind: root.activityLabel ? "herbs" : "idle"
+            label: strings.t(root.activityLabel ? "player.activity" : "player.idle")
+            value: root.activityLabel || Status.clock(Math.floor((root.context.idleMs ?? 0) / 1000))
           }
 
           DetailRow {

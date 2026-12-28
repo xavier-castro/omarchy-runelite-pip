@@ -17,6 +17,7 @@ final class StatusTracker
 	private int inactiveTicks;
 	private int lastIdleTicks = Integer.MAX_VALUE;
 	private Long idleSince;
+	private FarmingActivity confirmedActivity;
 
 	void markCombat(int tick)
 	{
@@ -28,17 +29,18 @@ final class StatusTracker
 		return lastCombatTick != Integer.MIN_VALUE && tick - lastCombatTick <= COMBAT_TICKS;
 	}
 
-	void onTick(long nowMs, boolean active, int idleTicks)
+	void onTick(long nowMs, boolean active, int idleTicks, FarmingActivity action)
 	{
 		boolean inputOccurred = idleTicks < lastIdleTicks;
 		lastIdleTicks = idleTicks;
-		if (active)
+		if (active || action != null)
 		{
+			confirmedActivity = action;
 			wasActive = true;
 			inactiveTicks = 0;
 			idleSince = null;
 		}
-		else if (inputOccurred)
+		else if (inputOccurred && confirmedActivity == null)
 		{
 			wasActive = false;
 			inactiveTicks = 0;
@@ -49,7 +51,9 @@ final class StatusTracker
 			inactiveTicks++;
 			if (inactiveTicks >= ACTIVITY_IDLE_TICKS && idleSince == null)
 			{
-				idleSince = nowMs;
+				confirmedActivity = null;
+				wasActive = !inputOccurred;
+				idleSince = inputOccurred ? null : nowMs;
 			}
 		}
 	}
@@ -70,6 +74,7 @@ final class StatusTracker
 	void reset()
 	{
 		lastCombatTick = Integer.MIN_VALUE;
+		confirmedActivity = null;
 		surgeAt = null;
 		wasActive = false;
 		inactiveTicks = 0;
@@ -107,6 +112,7 @@ final class StatusTracker
 			+ ",\"doses\":" + doses
 			+ ",\"surgeAt\":" + (nmz ? surgeAt : null)
 			+ ",\"idleSince\":" + idleSince
+			+ (confirmedActivity == null ? "" : ",\"activity\":\"" + confirmedActivity.key + "\"")
 			+ ",\"active\":" + (wasActive && idleSince == null)
 			+ "}";
 	}

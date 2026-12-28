@@ -11,6 +11,8 @@ var LOGOUT_WINDOW = 60000
 var SURGE_SHOWN = 30000
 var MARKET_SHOWN = 30000
 var LOW_ABSORPTION = 50
+var ACTIVITIES = ["plantSeeds", "potSeeds", "waterSeedlings", "plantSaplings", "rake",
+  "compost", "harvest", "fillPots", "curePlants", "waterPlants"]
 // Inside Nightmare Zone the export reports an instance of template region 9033.
 var NMZ_REGION = 9033
 var ABSORPTION = /^Absorption \(([1-4])\)$/
@@ -131,7 +133,8 @@ function parseLiveContext(text, now) {
     vitals: vitals, tickTs: data.tickTs, combat: data.combat, idleMs: data.idleMs, logoutMs: data.logoutMs,
     nmz: data.nmz, absorption: data.absorption, doses: data.doses, surgeAt: data.surgeAt,
     idleSince: data.idleSince === undefined ? null : data.idleSince,
-    active: data.active === true
+    active: data.active === true,
+    activity: ACTIVITIES.indexOf(data.activity) !== -1 ? data.activity : null
   }
 }
 
@@ -337,7 +340,8 @@ function pillState(input) {
     account: !running ? "offline" : combat ? "combat" : becameIdle ? "idle" : acting ? "active" : "online",
     details: {
       live: !!live, nmz: nmz, combat: combat, absorption: absorption, lowAbsorption: lowAbsorption,
-      threshold: threshold, doses: doses, idleMs: becameIdle ? idleElapsed : live ? live.idleMs + age : null,
+      threshold: threshold, doses: doses, activity: acting && !combat ? live.activity : null,
+      idleMs: becameIdle ? idleElapsed : live && !acting ? live.idleMs + age : null,
       logoutMs: logoutMs !== null && logoutMs > 0 ? logoutMs : null, surge: surge,
       dailies: dailies
     }

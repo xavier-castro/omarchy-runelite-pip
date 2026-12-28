@@ -25,7 +25,7 @@ When your character goes idle, the PiP's border turns yellow, so you can tell fr
 
 ## OSRS Status bar widget
 
-Install **Character Snapshot** from RuneLite's Plugin Hub and keep RuneLite's **Time Tracking** enabled. In Character Snapshot, enable **Vitals**, **Skills**, and **Farming and birdhouse timers**, plus the location, inventory and dailies sections for Nightmare Zone and daily readings. Log in and wait for its first local export. The shortest save interval is 30 seconds. HP, Prayer, location and inventory readings clear when the export is 90 seconds old. [Character Snapshot export schema](https://github.com/Oveduumnakal/runelite-character-snapshot/blob/main/SCHEMA.md)
+Install **Character Snapshot** from RuneLite's Plugin Hub and keep RuneLite's **Time Tracking** enabled. In Character Snapshot, enable **Vitals**, **Skills**, and **Farming and birdhouse timers**, plus the location and inventory sections for Nightmare Zone readings and the dailies section for daily rewards. Log in and wait for its first local export. The shortest save interval is 30 seconds. HP, Prayer, location and inventory readings clear when the export is 90 seconds old. [Character Snapshot export schema](https://github.com/Oveduumnakal/runelite-character-snapshot/blob/main/SCHEMA.md)
 
 Add the widget and set your character's absolute snapshot path. Use the exact `patch` names from the export's `timers.farming` list for your route.
 
@@ -33,6 +33,12 @@ Add the widget and set your character's absolute snapshot path. Use the exact `p
 omarchy bar put xavier-castro.runelite-pip --section right
 omarchy bar set xavier-castro.runelite-pip snapshotPath "/home/you/.runelite/osrs-companion/your_character.json"
 omarchy bar set xavier-castro.runelite-pip herbPatches '["Catherby herb", "Ardougne herb"]' --json
+```
+
+Daily rewards stay hidden until you choose which ones to track. List them in the order you want, from `herbBoxes`, `battlestaves`, `pureEssence`, `randomRunes`, `sand`, `bowstrings`, `ogreArrows`, `bonemeal` and `dynamite`. Set `[]` to hide them again.
+
+```bash
+omarchy bar set xavier-castro.runelite-pip dailies '["herbBoxes", "battlestaves"]' --json
 ```
 
 ### Alerts and readings
@@ -43,20 +49,20 @@ For Power Surge alerts in your usual client, enable **Nightmare Zone → Power s
 | --- | --- |
 | Nightmare Zone | The flask counts absorption doses in your inventory. The shield shows a low absorption warning such as `<50`, or exact points with the companion. |
 | Power Surge drops | A bolt for 30 seconds after the drop. Low absorption keeps first place. The alert does not track pickups. |
-| Combat | HP and Prayer. With only the standard feeds, missing HP or active prayer suggests combat outside NMZ. When Custom Stat Layout reports inactive prayer, the pill hides it. |
-| Idle | Elapsed time since the idle notice. With the companion, the ring starts after a minute without input outside combat and follows the client's timeout. |
+| Combat | HP and Prayer, with a red border and aura. Low HP outside NMZ glows brighter. With only the standard feeds, missing HP or active prayer suggests combat outside NMZ. |
+| Idle | After your character stops doing something, a yellow border and aura and the time since it stopped. Idle Notifier's alert sets it, or with the companion, three seconds without an animation, target or combat. The ring follows the client's timeout. Standing still without having done anything stays quiet. |
 | Logout approaching | A red countdown for the last minute with the companion, or about 20 seconds after Idle Notifier's warning. |
-| Quiet | Herbs ready or due within five minutes, a new top sapling estimate for 30 seconds after a manual refresh, or the number of available dailies. Otherwise a dim gem. |
+| Quiet | Herbs ready or due within five minutes, a new top sapling estimate for 30 seconds after a manual refresh, or the number of tracked dailies to claim. Otherwise a dim gem. |
 
 Routine reminders stay in the popup during combat and Nightmare Zone. The herb countdown continues after logout.
 
-- **Left-click** opens the relevant tab. **Player** shows current readings. **Timers** shows the herb route, patch states, daily rewards and the 00:00 UTC reset. Scroll for longer lists. After reset, the widget assumes previously unlocked rewards are available and flags old data until the next export. **Saplings** ranks the top three trades.
+- **Left-click** opens the relevant tab. **Player** shows current readings. **Timers** shows the herb route, patch states, tracked daily rewards and the 00:00 UTC reset. After reset, the widget assumes tracked rewards are available and flags old data until the next export. Scroll for longer lists. **Saplings** ranks the top three trades.
 - **Middle-click** focuses the last RuneLite client or opens Bolt.
 - **Right-click** rereads the export and refreshes vitals and eligible market prices. It cannot force a RuneLite export.
 
 ### Optional live companion
 
-[PiP Companion](companion/README.md) adds exact absorption, HP, Prayer, combat detection, idle time and logout estimates. It detects Power Surge from game messages even when desktop alerts are off. Run `./companion/build.sh dev` from this checkout to start a separate development client. This does not install the companion into Bolt.
+[PiP Companion](companion/README.md) adds exact absorption, HP, Prayer, combat detection, idle after activity, idle time and logout estimates. It detects Power Surge from game messages even when desktop alerts are off. Run `./companion/build.sh dev` from this checkout to start a separate development client. This does not install the companion into Bolt.
 
 The widget reads the selected client's private `$XDG_RUNTIME_DIR/runelite-pip-<pid>.json` file. It ignores malformed updates and falls back to the existing feeds after five seconds without a fresh tick. The companion opens no network port.
 

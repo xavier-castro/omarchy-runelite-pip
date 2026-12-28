@@ -4,6 +4,8 @@ final class StatusTracker
 {
 	static final int COMBAT_TICKS = 8;
 	static final int MS_PER_CLIENT_TICK = 20;
+	// Three seconds bridges the short gaps between skilling and combat animations.
+	static final int ACTIVITY_IDLE_TICKS = 5;
 
 	private static final int ABSORPTION_4 = 11734;
 	private static final int ABSORPTION_1 = 11737;
@@ -11,6 +13,10 @@ final class StatusTracker
 
 	private int lastCombatTick = Integer.MIN_VALUE;
 	private Long surgeAt;
+	private boolean wasActive;
+	private int inactiveTicks;
+	private int lastIdleTicks = Integer.MAX_VALUE;
+	private Long idleSince;
 
 	void markCombat(int tick)
 	{
@@ -20,6 +26,32 @@ final class StatusTracker
 	boolean inCombat(int tick)
 	{
 		return lastCombatTick != Integer.MIN_VALUE && tick - lastCombatTick <= COMBAT_TICKS;
+	}
+
+	void onTick(long nowMs, boolean active, int idleTicks)
+	{
+		boolean inputOccurred = idleTicks < lastIdleTicks;
+		lastIdleTicks = idleTicks;
+		if (active)
+		{
+			wasActive = true;
+			inactiveTicks = 0;
+			idleSince = null;
+		}
+		else if (inputOccurred)
+		{
+			wasActive = false;
+			inactiveTicks = 0;
+			idleSince = null;
+		}
+		else if (wasActive)
+		{
+			inactiveTicks++;
+			if (inactiveTicks >= ACTIVITY_IDLE_TICKS && idleSince == null)
+			{
+				idleSince = nowMs;
+			}
+		}
 	}
 
 	void onGameMessage(String text, long nowMs)
@@ -39,6 +71,10 @@ final class StatusTracker
 	{
 		lastCombatTick = Integer.MIN_VALUE;
 		surgeAt = null;
+		wasActive = false;
+		inactiveTicks = 0;
+		lastIdleTicks = Integer.MAX_VALUE;
+		idleSince = null;
 	}
 
 	static int doses(int[] itemIds)
@@ -70,6 +106,7 @@ final class StatusTracker
 			+ ",\"absorption\":" + absorption
 			+ ",\"doses\":" + doses
 			+ ",\"surgeAt\":" + (nmz ? surgeAt : null)
+			+ ",\"idleSince\":" + idleSince
 			+ "}";
 	}
 }

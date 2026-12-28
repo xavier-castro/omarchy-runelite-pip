@@ -43,7 +43,7 @@
   "timers.herbs": { "one": "Herb run · %1 patch", "other": "Herb run · %1 patches" },
   "timers.ready": "Ready",
   "timers.available": "%1 available",
-  "timers.claimed": "All unlocked dailies claimed.",
+  "timers.claimed": "All tracked dailies claimed.",
   "timers.reset": "Daily reset in",
   "timers.stale": "Claims are from before the last reset. Log in to update them.",
   "daily.herbBoxes": "Herb boxes",

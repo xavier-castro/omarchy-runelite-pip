@@ -13,7 +13,7 @@ $XDG_RUNTIME_DIR/runelite-pip-<RuneLite Java PID>.json
 The write happens on a background thread. The plugin writes a `0600` temp file next to the target, then renames it over the target atomically, so a reader never sees a partial file. The file is removed on logout, on world hop, on connection loss, and when the plugin stops. If `XDG_RUNTIME_DIR` is unset, the plugin writes nothing.
 
 ```json
-{"version":1,"tickTs":1766100000000,"hp":72,"hpMax":99,"prayer":34,"prayerMax":74,"combat":false,"idleMs":2000,"logoutMs":298000,"nmz":true,"absorption":640,"doses":8,"surgeAt":null}
+{"version":1,"tickTs":1766100000000,"hp":72,"hpMax":99,"prayer":34,"prayerMax":74,"combat":false,"idleMs":2000,"logoutMs":298000,"nmz":true,"absorption":640,"doses":8,"surgeAt":null,"idleSince":null}
 ```
 
 | Field | Meaning | Source |
@@ -27,6 +27,7 @@ The write happens on a background thread. The plugin writes a `0600` temp file n
 | `absorption` | Absorption points, 0 to 1000. `null` outside NMZ | varbit 3956 |
 | `doses` | Absorption doses in the inventory, 0 to 112. `null` outside NMZ or when the inventory is not loaded | items 11734 to 11737, Absorption (4) to (1) |
 | `surgeAt` | When the last Power surge spawned, epoch ms. `null` until one spawns, and cleared when you leave NMZ | game or spam message `A power-up has spawned: Power surge` after tag removal |
+| `idleSince` | When your character stopped doing something, epoch ms: 5 ticks without an animation, a target or combat after any of them. `null` while active, before any activity, and after fresh keyboard or mouse input | `Actor.getAnimation`, `Actor.getInteracting`, combat above |
 
 The file holds no account name, player name, location or chat text.
 

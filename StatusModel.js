@@ -8,7 +8,6 @@ var DAY = 86400000
 var IDLE_LOGOUT = 5 * 60000
 var LOGOUT_WARNING = 20000
 var LOGOUT_WINDOW = 60000
-var IDLE_AFTER = 60000
 var SURGE_SHOWN = 30000
 var MARKET_SHOWN = 30000
 var LOW_ABSORPTION = 50
@@ -41,12 +40,16 @@ function normalizeSettings(settings) {
   var path = settings.snapshotPath
   var port = settings.liveVitalsPort
   var route = Array.isArray(settings.herbPatches) ? settings.herbPatches.slice(0, 32) : []
+  var dailies = Array.isArray(settings.dailies) ? settings.dailies.filter(function (key) {
+    return DAILIES.indexOf(key) !== -1
+  }) : []
   return {
     snapshotPath: typeof path === "string" && path.length <= 4096 && /^\/[^\x00-\x1f]+\.json$/.test(path) ? path : "",
     liveVitalsPort: Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 0,
     herbPatches: route.filter(function (name, index) {
       return typeof name === "string" && name.trim().length > 0 && name.length <= 100 && route.indexOf(name) === index
-    })
+    }),
+    dailies: dailies.filter(function (key, index) { return dailies.indexOf(key) === index })
   }
 }
 
@@ -54,7 +57,7 @@ function resolveSettings(settings, saved) {
   settings = settings || {}
   saved = saved || {}
   var merged = {}
-  ;["snapshotPath", "liveVitalsPort", "herbPatches"].forEach(function (key) {
+  ;["snapshotPath", "liveVitalsPort", "herbPatches", "dailies"].forEach(function (key) {
     merged[key] = Object.prototype.hasOwnProperty.call(settings, key) ? settings[key] : saved[key]
   })
   return normalizeSettings(merged)
@@ -114,7 +117,8 @@ function parseLiveContext(text, now) {
     || !(data.logoutMs === null || isCount(data.logoutMs, Number.MAX_SAFE_INTEGER))
     || !(data.absorption === null || isCount(data.absorption, 1000))
     || !(data.doses === null || isCount(data.doses, 112))
-    || !(data.surgeAt === null || isCount(data.surgeAt, Number.MAX_SAFE_INTEGER))) return null
+    || !(data.surgeAt === null || isCount(data.surgeAt, Number.MAX_SAFE_INTEGER))
+    || !(data.idleSince === undefined || data.idleSince === null || isCount(data.idleSince, Number.MAX_SAFE_INTEGER))) return null
   var vitals = null
   if (data.hp !== undefined || data.hpMax !== undefined || data.prayer !== undefined || data.prayerMax !== undefined) {
     var hp = readPoints(data.hp, data.hpMax)
@@ -124,7 +128,8 @@ function parseLiveContext(text, now) {
   }
   return {
     vitals: vitals, tickTs: data.tickTs, combat: data.combat, idleMs: data.idleMs, logoutMs: data.logoutMs,
-    nmz: data.nmz, absorption: data.absorption, doses: data.doses, surgeAt: data.surgeAt
+    nmz: data.nmz, absorption: data.absorption, doses: data.doses, surgeAt: data.surgeAt,
+    idleSince: data.idleSince === undefined ? null : data.idleSince
   }
 }
 
@@ -217,13 +222,14 @@ function vitalsAreFresh(snapshot, now) {
   return age >= 0 && age < VITALS_MAX_AGE
 }
 
-function dailyStatus(snapshot, now) {
-  if (!snapshot || !snapshot.dailies) return null
+function dailyStatus(snapshot, tracked, now) {
+  if (!snapshot || !snapshot.dailies || !Array.isArray(tracked) || !tracked.length) return null
   var lastReset = Math.floor(now / DAY) * DAY
   var stale = snapshot.updatedAt < lastReset
   var list = []
-  snapshot.dailies.forEach(function (daily) {
-    if (!daily.unlocked) return
+  tracked.forEach(function (key) {
+    var daily = snapshot.dailies.find(function (entry) { return entry.key === key })
+    if (!daily || !daily.unlocked) return
     if (stale) list.push({ key: daily.key, left: daily.max })
     else if (!daily.claimed && daily.left !== 0) list.push({ key: daily.key, left: daily.left })
   })
@@ -270,36 +276,37 @@ function pillState(input) {
   // Absorption keeps an NMZ player at 1 HP on purpose.
   var absorbing = nmz === true && (absorption > 0 || doses > 0 || !!notices.absorption)
   var combat = live ? live.combat : combatFromVitals(vitals, notices.idle, nmz)
-  var idleMs = live ? live.idleMs + age : notices.idle ? Math.max(0, now - notices.idle) : null
+  // The character was doing something and has stopped since.
+  var idleSince = !combat ? (notices.idle || (live && live.idleSince) || null) : null
+  var becameIdle = idleSince !== null
+  var idleElapsed = becameIdle ? Math.max(0, now - idleSince) : null
   var logoutMs = live ? (live.logoutMs === null ? null : live.logoutMs - age)
     : notices.logout ? LOGOUT_WARNING - Math.max(0, now - notices.logout) : null
   var surge = nmz !== false && recent(Math.max(live && live.surgeAt || 0, notices.surge || 0), now, SURGE_SHOWN)
-  var dailies = dailyStatus(input.snapshot, now)
+  var dailies = dailyStatus(input.snapshot, input.dailies, now)
   var route = input.route
 
   var candidates = []
-  function add(kind, value, tone, progress) {
+  function add(kind, value, progress) {
     var reading = { kind: kind, value: value }
     if (progress !== undefined) reading.progress = Math.max(0, Math.min(1, progress))
-    candidates.push({ reading: reading, tone: tone || "" })
+    candidates.push(reading)
   }
   var nearLogout = logoutMs !== null && logoutMs > 0 && logoutMs <= LOGOUT_WINDOW
-  if (lowAbsorption) add("absorption", absorption !== null ? String(absorption) : "<" + threshold, "danger")
-  if (nearLogout) add("logout", clock(Math.ceil(logoutMs / 1000)), "danger", logoutMs / LOGOUT_WINDOW)
-  if (surge) add("surge", "", "hot")
-  var idle = live ? !combat && idleMs >= IDLE_AFTER : !!notices.idle
-  if (!candidates.length && idle) {
-    var timeout = live && live.logoutMs !== null ? live.idleMs + live.logoutMs : IDLE_LOGOUT
-    add("idle", clock(Math.floor(idleMs / 1000)), "", idleMs / timeout)
+  if (lowAbsorption) add("absorption", absorption !== null ? String(absorption) : "<" + threshold)
+  if (nearLogout) add("logout", clock(Math.ceil(logoutMs / 1000)), logoutMs / LOGOUT_WINDOW)
+  if (surge) add("surge", "")
+  if (!candidates.length && becameIdle) {
+    add("idle", clock(Math.floor(idleElapsed / 1000)), live && live.logoutMs !== null
+      ? (live.idleMs + age) / (live.idleMs + live.logoutMs) : idleElapsed / IDLE_LOGOUT)
   }
   if (nmz) {
     if (absorption !== null && !lowAbsorption) add("absorption", String(absorption))
     if (doses !== null) add("doses", String(doses))
   }
   if (combat && vitals) {
-    if (vitals.hp && !absorbing)
-      add("hp", String(vitals.hp.current), !nmz && healthTone(vitals.hp) === "red" ? "danger" : "")
-    if (vitals.prayer && vitals.praying !== false) add("prayer", String(vitals.prayer.current))
+    if (vitals.hp && !absorbing) add("hp", String(vitals.hp.current))
+    if (vitals.prayer) add("prayer", String(vitals.prayer.current))
   }
   if (!candidates.length && !nmz && !combat) {
     if (route && routeReady(route)) add("herbs", "")
@@ -309,17 +316,22 @@ function pillState(input) {
   }
 
   var shown = candidates.slice(0, 2)
-  if (shown.length && (shown[0].reading.kind === "logout" || shown[0].reading.kind === "idle")) shown.length = 1
-  function toned(tone) {
-    return shown.some(function (candidate) { return candidate.tone === tone })
-  }
+  if (shown.length && (shown[0].kind === "logout" || shown[0].kind === "idle")) shown.length = 1
+  var danger = lowAbsorption || nearLogout
+    || (combat && !nmz && !!vitals && !!vitals.hp && healthTone(vitals.hp) === "red")
+  var tone = danger ? "danger"
+    : combat ? "combat"
+    : becameIdle ? "idle"
+    : surge ? "hot"
+    : shown.length ? "" : "quiet"
   return {
-    readings: shown.map(function (candidate) { return candidate.reading }),
-    tone: !shown.length ? "quiet" : toned("danger") ? "danger" : toned("hot") ? "hot" : "",
+    readings: shown,
+    tone: tone,
     details: {
       live: !!live, nmz: nmz, combat: combat, absorption: absorption, lowAbsorption: lowAbsorption,
-      threshold: threshold, doses: doses, idleMs: idleMs, logoutMs: logoutMs !== null && logoutMs > 0 ? logoutMs : null,
-      surge: surge, dailies: dailies
+      threshold: threshold, doses: doses, idleMs: becameIdle ? idleElapsed : live ? live.idleMs + age : null,
+      logoutMs: logoutMs !== null && logoutMs > 0 ? logoutMs : null, surge: surge,
+      dailies: dailies
     }
   }
 }

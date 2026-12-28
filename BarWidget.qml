@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
@@ -34,6 +35,7 @@ BarWidget {
   readonly property string snapshotPath: statusSettings?.snapshotPath ?? ""
   readonly property int liveVitalsPort: statusSettings?.liveVitalsPort ?? 0
   readonly property var herbPatches: statusSettings?.herbPatches ?? []
+  readonly property var trackedDailies: statusSettings?.dailies ?? []
   readonly property var route: Status.summarizeRoute(snapshot && snapshot.herbs, herbPatches, now)
   readonly property bool snapshotVitalsFresh: !liveVitalsPort && Status.vitalsAreFresh(snapshot, now)
   readonly property var hyprClients: {
@@ -72,10 +74,26 @@ BarWidget {
   readonly property var pillState: Status.pillState({
     now: liveContext ? Math.max(now, liveContext.tickTs) : now,
     running: playing, snapshot: snapshot, vitals: currentVitals,
-    notices: service?.noticesSinceFocus ?? null, live: liveContext, route: route, market: marketSignal
+    notices: service?.noticesSinceFocus ?? null, live: liveContext, route: route, market: marketSignal,
+    dailies: trackedDailies
   })
   readonly property var context: pillState.details
   property string tab: "player"
+  readonly property real alertBorder: Math.max(1.5, Style.spaceReal(1.5))
+  readonly property var toneStyles: ({
+    danger: { fill: Util.alpha(Commons.Color.urgent, 0.34), border: Util.alpha(Commons.Color.urgent, 1),
+      borderWidth: alertBorder, aura: Commons.Color.urgent, auraOpacity: 1 },
+    combat: { fill: Util.alpha(Commons.Color.urgent, 0.16), border: Util.alpha(Commons.Color.urgent, 0.85),
+      borderWidth: alertBorder, aura: Commons.Color.urgent, auraOpacity: 0.7 },
+    idle: { fill: Util.alpha(Commons.Color.warning, 0.18), border: Util.alpha(Commons.Color.warning, 0.95),
+      borderWidth: alertBorder, aura: Commons.Color.warning, auraOpacity: 1 },
+    hot: { fill: Util.alpha(Commons.Color.warning, 0.26), border: Util.alpha(Commons.Color.warning, 0.6),
+      borderWidth: 1, aura: Commons.Color.warning, auraOpacity: 0.35 },
+    "": { fill: Util.alpha(button.foreground, 0.10), border: Util.alpha(button.foreground, 0.22),
+      borderWidth: 1, aura: "transparent", auraOpacity: 0 },
+    quiet: { fill: Util.alpha(button.foreground, 0.04), border: "transparent",
+      borderWidth: 1, aura: "transparent", auraOpacity: 0 }
+  })
   readonly property var kindIcons: ({
     absorption: "󰞀", doses: "󰂓", surge: "󱐋", hp: "󰋑", prayer: "󰕹", idle: "󰏦",
     logout: "󰍃", herbs: "󰹦", market: "󰆼", dailies: "󰃯", gem: "󰇈"
@@ -368,19 +386,48 @@ BarWidget {
       else if (mouseButton === Qt.RightButton) root.refreshStatus()
     }
 
+    // The aura is a blurred ring sized to the pill, so it glows around the
+    // pill without tinting its translucent fill or blurring its readings.
+    Rectangle {
+      id: auraSource
+      anchors.centerIn: parent
+      width: pill.width
+      height: pill.height
+      radius: pill.radius
+      color: "transparent"
+      border.width: Style.spaceReal(3)
+      border.color: pill.style.aura
+      visible: false
+      layer.enabled: true
+
+      Behavior on border.color { ColorAnimation { duration: Style.duration(200) } }
+    }
+
+    MultiEffect {
+      source: auraSource
+      anchors.fill: auraSource
+      rotation: pill.rotation
+      scale: pill.scale
+      autoPaddingEnabled: true
+      blurEnabled: true
+      blurMax: 12
+      blur: 1
+      opacity: pill.style.auraOpacity
+      visible: opacity > 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(200) } }
+    }
+
     Rectangle {
       id: pill
-      readonly property string tone: root.pillState.tone
-      readonly property color toneColor: tone === "danger" ? Commons.Color.urgent : Commons.Color.warning
+      readonly property var style: root.toneStyles[root.pillState.tone]
       anchors.centerIn: parent
-      implicitWidth: readings.implicitWidth + 2 * Style.space(tone === "quiet" ? 4 : 8)
-      implicitHeight: readings.implicitHeight + Style.space(4)
+      implicitWidth: readings.implicitWidth + 2 * Style.space(root.pillState.tone === "quiet" ? 4 : 8)
+      implicitHeight: readings.implicitHeight + Style.space(2)
       radius: height / 2
       clip: true
-      color: tone === "danger" || tone === "hot" ? Util.alpha(toneColor, 0.26)
-        : Util.alpha(button.foreground, tone === "quiet" ? 0.04 : 0.10)
-      border.color: tone === "danger" || tone === "hot" ? Util.alpha(toneColor, 0.6)
-        : Util.alpha(button.foreground, tone === "quiet" ? 0 : 0.22)
+      color: style.fill
+      border.color: style.border
+      border.width: style.borderWidth
       rotation: button.vertical ? -90 : 0
       scale: button.pressScale
 

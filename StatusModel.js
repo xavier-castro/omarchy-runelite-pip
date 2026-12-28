@@ -118,7 +118,8 @@ function parseLiveContext(text, now) {
     || !(data.absorption === null || isCount(data.absorption, 1000))
     || !(data.doses === null || isCount(data.doses, 112))
     || !(data.surgeAt === null || isCount(data.surgeAt, Number.MAX_SAFE_INTEGER))
-    || !(data.idleSince === undefined || data.idleSince === null || isCount(data.idleSince, Number.MAX_SAFE_INTEGER))) return null
+    || !(data.idleSince === undefined || data.idleSince === null || isCount(data.idleSince, Number.MAX_SAFE_INTEGER))
+    || !(data.active === undefined || typeof data.active === "boolean")) return null
   var vitals = null
   if (data.hp !== undefined || data.hpMax !== undefined || data.prayer !== undefined || data.prayerMax !== undefined) {
     var hp = readPoints(data.hp, data.hpMax)
@@ -129,7 +130,8 @@ function parseLiveContext(text, now) {
   return {
     vitals: vitals, tickTs: data.tickTs, combat: data.combat, idleMs: data.idleMs, logoutMs: data.logoutMs,
     nmz: data.nmz, absorption: data.absorption, doses: data.doses, surgeAt: data.surgeAt,
-    idleSince: data.idleSince === undefined ? null : data.idleSince
+    idleSince: data.idleSince === undefined ? null : data.idleSince,
+    active: data.active === true
   }
 }
 
@@ -276,8 +278,11 @@ function pillState(input) {
   // Absorption keeps an NMZ player at 1 HP on purpose.
   var absorbing = nmz === true && (absorption > 0 || doses > 0 || !!notices.absorption)
   var combat = live ? live.combat : combatFromVitals(vitals, notices.idle, nmz)
-  // The character was doing something and has stopped since.
-  var idleSince = !combat ? (notices.idle || (live && live.idleSince) || null) : null
+  var acting = !!live && live.active
+  // Idle Notifier keeps its last alert even after the player resumes.
+  var idleNotice = notices.idle || 0
+  if (live && live.tickTs - live.idleMs > idleNotice) idleNotice = 0
+  var idleSince = combat || acting ? null : Math.max(idleNotice, live && live.idleSince || 0) || null
   var becameIdle = idleSince !== null
   var idleElapsed = becameIdle ? Math.max(0, now - idleSince) : null
   var logoutMs = live ? (live.logoutMs === null ? null : live.logoutMs - age)
@@ -327,6 +332,7 @@ function pillState(input) {
   return {
     readings: shown,
     tone: tone,
+    account: !running ? "offline" : combat ? "combat" : becameIdle ? "idle" : acting ? "active" : "online",
     details: {
       live: !!live, nmz: nmz, combat: combat, absorption: absorption, lowAbsorption: lowAbsorption,
       threshold: threshold, doses: doses, idleMs: becameIdle ? idleElapsed : live ? live.idleMs + age : null,

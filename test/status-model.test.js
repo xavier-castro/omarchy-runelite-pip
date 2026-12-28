@@ -226,11 +226,14 @@ test('a live context update is used only while fresh and valid in every field', 
   for (const changes of [
     { version: 2 }, { tickTs: now - 5001 }, { tickTs: now + 1 }, { combat: 'true' }, { idleMs: -1 },
     { idleMs: 1.5 }, { absorption: 1001 }, { doses: 113 }, { surgeAt: 'now' }, { logoutMs: undefined },
-    { idleSince: -1 }, { idleSince: 'now' },
+    { idleSince: -1 }, { idleSince: 'now' }, { active: 'true' }, { active: 1 }, { active: null },
   ]) assert.equal(live(changes), null, JSON.stringify(changes));
   assert.equal(live({}).idleSince, null);
   assert.equal(live({ idleSince: null }).idleSince, null);
   assert.equal(live({ idleSince: now - minute }).idleSince, now - minute);
+  assert.equal(live({}).active, false);
+  assert.equal(live({ active: false }).active, false);
+  assert.equal(live({ active: true }).active, true);
   assert.equal(status.parseLiveContext('{', now), null);
 });
 
@@ -346,7 +349,7 @@ test('stale live context and a closed client clear game readings but keep herbs'
     vitals: { hp: points(10, 99), prayer: points(1, 74) } }).shown, ['herbs:']);
 });
 
-test('when quiet, ready herbs and a new best trade fill the pill, else the gem shows', () => {
+test('when quiet, ready herbs and a new best trade fill the pill, else no reading shows', () => {
   const dailies = { herbBoxes: { unlocked: true, claimed: false, claimedCount: 0, max: 15 } };
   const data = { ...export2({ dailies }), herbs: snapshot([patch('A', 'GROWING', after(4))]).herbs };
   const route = status.summarizeRoute(data.herbs, ['A'], now);
@@ -464,4 +467,63 @@ test('the pill counts tracked dailies only while quiet and something is left to 
   assert.deepEqual(pill({ snapshot: data, dailies: ['herbBoxes'], vitals: combat }).shown, ['hp:50', 'prayer:74']);
   const nmz = { ...nmzExport([{ name: 'Absorption (4)' }]), dailies: data.dailies };
   assert.deepEqual(pill({ snapshot: nmz, dailies: ['herbBoxes'] }).shown, ['doses:4']);
+});
+
+test('the account is offline while RuneLite is closed or logged out, whatever the feeds say', () => {
+  const closed = pill({ running: false, live: live({ active: true, combat: true, logoutMs: null }),
+    notices: { idle: now - minute }, vitals: { hp: points(10, 99), prayer: points(1, 74), praying: true } });
+  assert.equal(closed.account, 'offline');
+});
+
+test('logging in alone, an older companion, or a stale live update never confirms activity', () => {
+  assert.equal(pill({}).account, 'online');
+  assert.equal(pill({ live: live({}) }).account, 'online');
+  assert.equal(pill({ live: live({ active: false, idleSince: null }) }).account, 'online');
+  assert.equal(pill({ live: { ...live({ active: true }), tickTs: now - 5001 } }).account, 'online');
+  assert.equal(pill({ vitals: { hp: points(99, 99), prayer: points(74, 74), praying: false } }).account, 'online');
+});
+
+test('fresh live activity shows the account as active', () => {
+  const state = pill({ live: live({ active: true }) });
+  assert.equal(state.account, 'active');
+  assert.deepEqual(state.shown, []);
+  assert.equal(state.tone, 'quiet');
+});
+
+test('idle and combat follow the existing rules, and combat outranks activity', () => {
+  assert.equal(pill({ notices: { idle: now - minute } }).account, 'idle');
+  assert.equal(pill({ live: live({ idleSince: now - 10 * second }) }).account, 'idle');
+  assert.equal(pill({ live: live({ combat: true, active: true, logoutMs: null }) }).account, 'combat');
+  assert.equal(pill({ vitals: { hp: points(72, 99), prayer: points(34, 74), praying: true } }).account, 'combat');
+  assert.equal(pill({ vitals: { hp: points(72, 99), prayer: points(34, 74), praying: true },
+    notices: { idle: now - minute } }).account, 'idle');
+});
+
+test('fresh live activity overrides a latched idle notice in the readings, color and account', () => {
+  const route = status.summarizeRoute({ A: { state: 'HARVESTABLE', readyAt: null } }, ['A'], now);
+  const notices = { idle: now - minute };
+  const acting = pill({ route, notices, live: live({ active: true }) });
+  assert.deepEqual(acting.shown, ['herbs:']);
+  assert.equal(acting.tone, '');
+  assert.equal(acting.account, 'active');
+  const stale = pill({ route, notices, live: { ...live({ active: true }), tickTs: now - 5001 } });
+  assert.deepEqual(stale.shown, ['idle:1:00']);
+  assert.equal(stale.account, 'idle');
+  assert.deepEqual(pill({ route, notices, live: live({ idleMs: 2 * minute }) }).shown, ['idle:1:00']);
+});
+
+test('input after an idle notice clears the old alert without claiming a new action', () => {
+  const notices = { idle: now - minute };
+  const state = pill({ notices, live: live({ active: false, idleMs: second }) });
+  assert.equal(state.account, 'online');
+  assert.deepEqual(state.shown, []);
+  assert.equal(state.tone, 'quiet');
+});
+
+test('after activity resumes and stops again, idle counts from the latest stop', () => {
+  const resumed = pill({ notices: { idle: now - 10 * minute }, live: live({ idleSince: now - 5 * second }) });
+  assert.deepEqual(resumed.shown, ['idle:0:05']);
+  assert.equal(resumed.account, 'idle');
+  const delayed = pill({ notices: { idle: now - 2 * second }, live: live({ idleMs: minute, idleSince: now - 4 * second }) });
+  assert.deepEqual(delayed.shown, ['idle:0:02']);
 });

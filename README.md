@@ -4,7 +4,7 @@ An Omarchy shell plugin that keeps an eye on your RuneLite client. When RuneLite
 
 Forked from [ricardofelixb/omarchy-game-pip](https://github.com/ricardofelixb/omarchy-game-pip), which does the same for Steam games.
 
-The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. The optional **OSRS Status** pill shows up to two readings at a time. Click it for **Player**, **Timers** and **Saplings**.
+The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. The optional **OSRS Status** pill shows an account status dot and up to two readings at a time. Click it for **Player**, **Timers** and **Saplings**.
 
 ## Install
 
@@ -41,6 +41,20 @@ Daily rewards stay hidden until you choose which ones to track. List them in the
 omarchy bar set xavier-castro.runelite-pip dailies '["herbBoxes", "battlestaves"]' --json
 ```
 
+### Account status
+
+A small dot at the start of the pill shows the account state. Hover over the pill to read it.
+
+| Dot | State |
+| --- | --- |
+| Hollow, muted | Offline. RuneLite is closed or logged out. |
+| Solid, muted | Online. Logging in alone does not confirm activity. |
+| Green | Active. The companion saw an animation, a target or combat within the last 5 ticks, with no keyboard or mouse input after it. |
+| Amber | Idle, by the idle rule below. |
+| Red | In combat, by the combat rule below. |
+
+Without the [companion](#optional-live-companion), the dot is never green. A companion update older than five seconds leaves activity unconfirmed.
+
 ### Alerts and readings
 
 For Power Surge alerts in your usual client, enable **Nightmare Zone → Power surge notification** and RuneLite **Tray notifications**. Enable the absorption warning in **Nightmare Zone** and the idle and logout warnings in **Idle Notifier**. These desktop alerts normally arrive while RuneLite is unfocused. Focusing the client, logging out or closing it clears them.
@@ -50,9 +64,9 @@ For Power Surge alerts in your usual client, enable **Nightmare Zone → Power s
 | Nightmare Zone | The flask counts absorption doses in your inventory. The shield shows a low absorption warning such as `<50`, or exact points with the companion. |
 | Power Surge drops | A bolt for 30 seconds after the drop. Low absorption keeps first place. The alert does not track pickups. |
 | Combat | HP and Prayer, with a red border and aura. Low HP outside NMZ glows brighter. With only the standard feeds, missing HP or active prayer suggests combat outside NMZ. |
-| Idle | After your character stops doing something, a yellow border and aura and the time since it stopped. Idle Notifier's alert sets it, or with the companion, three seconds without an animation, target or combat. The ring follows the client's timeout. Standing still without having done anything stays quiet. |
+| Idle | A yellow border and glow show how long your character has been idle. The timer starts when Idle Notifier sends an alert or the companion detects three seconds without an animation, target or combat after an action. The widget ignores earlier alerts when the companion reports new activity or input. The ring follows the client's timeout. Standing still before your first action stays quiet. |
 | Logout approaching | A red countdown for the last minute with the companion, or about 20 seconds after Idle Notifier's warning. |
-| Quiet | Herbs ready or due within five minutes, a new top sapling estimate for 30 seconds after a manual refresh, or the number of tracked dailies to claim. Otherwise a dim gem. |
+| Quiet | Herbs ready or due within five minutes, a new top sapling estimate for 30 seconds after a manual refresh, or the number of tracked dailies to claim. Otherwise only the status dot, with no pill background. |
 
 Routine reminders stay in the popup during combat and Nightmare Zone. The herb countdown continues after logout.
 
@@ -62,7 +76,7 @@ Routine reminders stay in the popup during combat and Nightmare Zone. The herb c
 
 ### Optional live companion
 
-[PiP Companion](companion/README.md) adds exact absorption, HP, Prayer, combat detection, idle after activity, idle time and logout estimates. It detects Power Surge from game messages even when desktop alerts are off. Run `./companion/build.sh dev` from this checkout to start a separate development client. This does not install the companion into Bolt.
+[PiP Companion](companion/README.md) adds exact absorption, HP, Prayer, combat detection, confirmed activity, idle after activity, idle time and logout estimates. It detects Power Surge from game messages even when desktop alerts are off. Run `./companion/build.sh dev` from this checkout to start a separate development client. This does not install the companion into Bolt.
 
 The widget reads the selected client's private `$XDG_RUNTIME_DIR/runelite-pip-<pid>.json` file. It ignores malformed updates and falls back to the existing feeds after five seconds without a fresh tick. The companion opens no network port.
 

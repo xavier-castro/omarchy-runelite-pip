@@ -91,17 +91,20 @@ BarWidget {
       borderWidth: 1, aura: Commons.Color.warning, auraOpacity: 0.35 },
     "": { fill: Util.alpha(button.foreground, 0.10), border: Util.alpha(button.foreground, 0.22),
       borderWidth: 1, aura: "transparent", auraOpacity: 0 },
-    quiet: { fill: Util.alpha(button.foreground, 0.04), border: "transparent",
+    quiet: { fill: "transparent", border: "transparent",
       borderWidth: 1, aura: "transparent", auraOpacity: 0 }
   })
   readonly property var kindIcons: ({
     absorption: "󰞀", doses: "󰂓", surge: "󱐋", hp: "󰋑", prayer: "󰕹", idle: "󰏦",
-    logout: "󰍃", herbs: "󰹦", market: "󰆼", dailies: "󰃯", gem: "󰇈"
+    logout: "󰍃", herbs: "󰹦", market: "󰆼", dailies: "󰃯"
   })
   readonly property var kindColors: ({
     absorption: "#9cbfff", doses: "#c9abff", surge: "#ffce70", hp: "#ff899d", prayer: "#9edffb",
-    idle: "#f2c785", logout: "#ff96ab", herbs: "#adde82", market: "#ffd184", dailies: "#b8a4ff",
-    gem: Util.alpha(button.foreground, 0.75)
+    idle: "#f2c785", logout: "#ff96ab", herbs: "#adde82", market: "#ffd184", dailies: "#b8a4ff"
+  })
+  readonly property var accountColors: ({
+    offline: Util.alpha(button.foreground, 0.55), online: Util.alpha(button.foreground, 0.55),
+    active: "#adde82", idle: Commons.Color.warning, combat: Commons.Color.urgent
   })
 
   onMarketTradesChanged: {
@@ -379,7 +382,8 @@ BarWidget {
     hasVisualContent: true
     fixedWidth: button.vertical ? button.barSize : pill.implicitWidth + 2 * button.scaledHorizontalMargin
     fixedHeight: button.vertical ? pill.implicitWidth + 2 * button.scaledHorizontalMargin : button.barSize
-    tooltipText: strings.t("status.tooltip").replace("%1", root.summary)
+    tooltipText: strings.t("status.tooltip").replace("%1", strings.t("account." + root.pillState.account))
+      .replace("%2", root.summary)
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton) root.popupOpen = !root.popupOpen
       else if (mouseButton === Qt.MiddleButton) root.openGame()
@@ -421,7 +425,7 @@ BarWidget {
       id: pill
       readonly property var style: root.toneStyles[root.pillState.tone]
       anchors.centerIn: parent
-      implicitWidth: readings.implicitWidth + 2 * Style.space(root.pillState.tone === "quiet" ? 4 : 8)
+      implicitWidth: readings.implicitWidth + 2 * Style.space(8)
       implicitHeight: readings.implicitHeight + Style.space(2)
       radius: height / 2
       clip: true
@@ -440,12 +444,26 @@ BarWidget {
         anchors.centerIn: parent
         spacing: Style.space(9)
 
+        Rectangle {
+          readonly property color tint: root.accountColors[root.pillState.account]
+          anchors.verticalCenter: parent.verticalCenter
+          width: Style.space(8)
+          height: width
+          radius: width / 2
+          color: root.pillState.account === "offline" ? "transparent" : tint
+          border.width: Style.spaceReal(1.5)
+          border.color: tint
+
+          Behavior on color { ColorAnimation { duration: Style.duration(200) } }
+          Behavior on border.color { ColorAnimation { duration: Style.duration(200) } }
+        }
+
         Repeater {
-          model: Math.max(1, root.pillState.readings.length)
+          model: root.pillState.readings.length
 
           Row {
             required property int index
-            readonly property var modelData: root.pillState.readings[index] ?? { kind: "gem", value: "" }
+            readonly property var modelData: root.pillState.readings[index]
             spacing: Style.space(4)
 
             Item {

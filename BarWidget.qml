@@ -579,15 +579,51 @@ BarWidget {
         onChanged: function(value) { root.tab = value }
       }
 
+      Item {
+        id: farmTools
+        width: parent.width
+        visible: root.tab === "farming"
+        implicitHeight: Math.max(farmViews.implicitHeight, copyGuide.implicitHeight)
+
+        ButtonGroup {
+          id: farmViews
+          anchors.verticalCenter: parent.verticalCenter
+          focusable: false
+          options: [
+            { value: "crops", label: strings.t("farm.crops") },
+            { value: "route", label: strings.t("farm.route") },
+            { value: "inventory", label: strings.t("farm.inventory") }
+          ]
+          value: "crops"
+          onChanged: function(value) { farmViews.value = value }
+          onValueChanged: {
+            scroll.cancelFlick()
+            scroll.contentY = 0
+          }
+        }
+
+        NotesButton {
+          id: copyGuide
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          visible: farmViews.value !== "crops"
+          width: marketSection.copyWidth
+          text: root.copyLabel(guide.note, strings.t("market.copy"))
+          onClicked: root.copyNote(guide.note)
+        }
+      }
+
       // A resized Wayland popup can keep painting the previous tab.
       Flickable {
         id: scroll
         width: parent.width
         height: popup.contentHeight - popup.verticalContentInset - tabs.height - body.spacing
+          - (farmTools.visible ? farmTools.height + body.spacing : 0)
         contentWidth: width
         contentHeight: root.tab === "player" ? playerTab.implicitHeight
           : root.tab === "timers" ? timersTab.implicitHeight
-          : root.tab === "farming" ? farmingTab.implicitHeight : marketSection.implicitHeight
+          : root.tab === "saplings" ? marketSection.implicitHeight
+          : farmViews.value === "crops" ? farmingTab.implicitHeight : guide.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
@@ -751,10 +787,53 @@ BarWidget {
         }
 
         Column {
+          id: guide
+          width: parent.width
+          spacing: Style.space(route ? 4 : 6)
+          visible: root.tab === "farming" && farmViews.value !== "crops"
+          readonly property bool route: farmViews.value === "route"
+          readonly property var keys: route
+            ? ["troll", "weiss", "hosidius", "catherby", "falador", "ardougne", "morytania", "fortis",
+               "champions", "yanille", "monastery", "aldarin", "seers", "kharid", "guild"]
+            : ["seeds", "tools", "teleports", "tablets", "extras", "wear", "first", "repeat", "cloak", "ring"]
+          readonly property var rows: visible ? keys.map(function(key, index) {
+            var prefix = "farm." + farmViews.value + "." + key
+            var label = strings.t(prefix)
+            return {
+              label: route ? strings.t("farm.step").arg(index + 1).arg(label) : label,
+              detail: strings.t(prefix + ".detail")
+            }
+          }) : []
+          readonly property string note: rows.map(function(row) {
+            return row.label + " · " + row.detail
+          }).join("\n")
+
+          Repeater {
+            model: guide.rows
+            Row {
+              required property var modelData
+              width: guide.width
+              spacing: Style.space(8)
+              DetailText {
+                id: label
+                width: Math.round(parent.width * (guide.route ? 0.39 : 0.23))
+                text: modelData.label
+                color: root.kindColors.herbs
+                font.bold: true
+              }
+              DetailText {
+                width: parent.width - label.width - parent.spacing
+                text: modelData.detail
+              }
+            }
+          }
+        }
+
+        Column {
           id: farmingTab
           width: parent.width
-          visible: root.tab === "farming"
-          spacing: Style.space(6)
+          visible: root.tab === "farming" && farmViews.value === "crops"
+          spacing: Style.space(1)
           readonly property double minute: Math.floor(root.now / 60000) * 60000
           readonly property var picks: root.popupOpen && visible
             ? Market.rankedCrops(root.marketPrices, root.dailyPrices, root.snapshot?.farmingLevel, minute)

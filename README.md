@@ -82,7 +82,9 @@ The widget reads the selected client's private `$XDG_RUNTIME_DIR/runelite-pip-<p
 
 ### Farming for profit
 
-Open **Farming** to see the highest estimated gp per growing hour in each patch type. **Plant × qty** gives the seeds per patch. **Net gp** is the estimated return on one patch per cycle. **gp/h** assumes you harvest as soon as the crop is ready. Use net gp to decide whether a detour is worth it. Travel and harvest time reduce the hourly rate.
+In **Farming**, choose **Route** for a 15-stop run ending at the Farming Guild bank. **Inventory** lists equipment, teleports, seeds, and ultracompost for that route. Bring 18 charges on the first run and 13 on later runs once the cacti and bushes are established. **Copy for Notes** copies the entire selected guide for pasting into RuneLite.
+
+Both guides use a fixed ranarr and jute route. They work offline and stay the same when prices change. Check **Crops** for the highest estimated gp per growing hour in each patch type. **Plant × qty** gives the seeds per patch. **Net gp** is the estimated return on one patch per cycle. **gp/h** assumes you harvest as soon as the crop is ready. Use net gp to decide whether a detour is worth it. Travel and harvest time reduce the hourly rate.
 
 - Allotments, hops (including fibre crops), herbs, limpwurt and giant seaweed need replanting. The estimate subtracts the full seed count, one ultracompost and [GE tax](https://oldschool.runescape.wiki/w/Grand_Exchange#Convenience_fee). It values herbs as grimy. To allow for missed harvests, it discounts proceeds by 10%, or 20% for seaweed. These are planning assumptions.
 - An asterisk marks plants you can leave in place. The widget checks white berries, jangerberries, poison ivy berries, cactus spines, papayas and coconuts. Cycle and income refer to full regrowth. Scroll for the one-time planting cost and first harvest time. Subtract that cost once when starting a new patch.

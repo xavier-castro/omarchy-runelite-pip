@@ -32,7 +32,7 @@ public class PipCompanionPluginTest
 {
 	private static final int DAMAGE_ME = 16;
 	private static final int DAMAGE_OTHER = 17;
-	private static final String LOBBY = "{\"version\":1,\"tickTs\":T,\"hp\":72,\"hpMax\":99,\"prayer\":34,\"prayerMax\":74,\"combat\":false,\"idleMs\":2000,\"logoutMs\":298000,\"nmz\":false,\"absorption\":null,\"doses\":null,\"surgeAt\":null}";
+	private static final String LOBBY = "{\"version\":1,\"tickTs\":T,\"hp\":72,\"hpMax\":99,\"prayer\":34,\"prayerMax\":74,\"combat\":false,\"idleMs\":2000,\"logoutMs\":298000,\"nmz\":false,\"absorption\":null,\"doses\":null,\"surgeAt\":null,\"idleSince\":null}";
 
 	private static final List<String> failures = new ArrayList<>();
 
@@ -45,6 +45,7 @@ public class PipCompanionPluginTest
 	private int absorption = 640;
 	private Item[] inventory = {};
 	private Actor playerTarget;
+	private int animation = -1;
 
 	private final Player player = proxy(Player.class, (name, args) ->
 	{
@@ -54,6 +55,8 @@ public class PipCompanionPluginTest
 				return new WorldPoint(2600, 3115, plane);
 			case "getInteracting":
 				return playerTarget;
+			case "getAnimation":
+				return animation;
 			default:
 				return null;
 		}
@@ -100,6 +103,10 @@ public class PipCompanionPluginTest
 		new PipCompanionPluginTest().hitsplatsSuppressLogoutCountdownForEightTicks();
 		new PipCompanionPluginTest().onlyMutualAttackableNpcCountsAsCombat();
 		new PipCompanionPluginTest().removesFileOnLogoutAndShutdownButNotLoading();
+		new PipCompanionPluginTest().standingIdleWithoutActivityNeverMarksIdle();
+		new PipCompanionPluginTest().stoppedAnimationMarksIdleAfterActivityTicks();
+		new PipCompanionPluginTest().endedCombatMarksIdleAfterActivityTicks();
+		new PipCompanionPluginTest().resumedActivityOrInputClearsIdle();
 		dosesCountEachAbsorptionPotionAndClampToFullInventory();
 
 		if (!failures.isEmpty())
@@ -127,21 +134,21 @@ public class PipCompanionPluginTest
 		regions = new int[]{9033};
 		inventory = new Item[]{new Item(11734, 1), new Item(11737, 1), new Item(11735, 1), new Item(995, 100)};
 		tick();
-		check("nmz without surge", "\"nmz\":true,\"absorption\":640,\"doses\":8,\"surgeAt\":null}", tail());
+		check("nmz without surge", "\"nmz\":true,\"absorption\":640,\"doses\":8,\"surgeAt\":null,\"idleSince\":null}", tail());
 
 		long before = System.currentTimeMillis();
 		plugin.onChatMessage(new ChatMessage(null, ChatMessageType.SPAM, "", "<col=ef1020>A power-up has spawned:</col> <col=ff0000>Power surge</col>", null, 0));
 		plugin.onChatMessage(new ChatMessage(null, ChatMessageType.PUBLICCHAT, "", "A power-up has spawned: Power surge", null, 0));
 		tick();
-		long surgeAt = Long.parseLong(json().replaceAll(".*\"surgeAt\":(\\d+)}", "$1"));
+		long surgeAt = Long.parseLong(json().replaceAll(".*\"surgeAt\":(\\d+),.*", "$1"));
 		check("surge timestamp recorded", true, surgeAt >= before && surgeAt <= System.currentTimeMillis());
 
 		plane = 0;
 		tick();
-		check("left nmz", "\"nmz\":false,\"absorption\":null,\"doses\":null,\"surgeAt\":null}", tail());
+		check("left nmz", "\"nmz\":false,\"absorption\":null,\"doses\":null,\"surgeAt\":null,\"idleSince\":null}", tail());
 		plane = 3;
 		tick();
-		check("surge cleared after leaving", "\"nmz\":true,\"absorption\":640,\"doses\":8,\"surgeAt\":null}", tail());
+		check("surge cleared after leaving", "\"nmz\":true,\"absorption\":640,\"doses\":8,\"surgeAt\":null,\"idleSince\":null}", tail());
 		plugin.shutDown();
 	}
 
@@ -209,6 +216,93 @@ public class PipCompanionPluginTest
 		check("shutdown removes file", false, Files.exists(statusFile));
 	}
 
+	private void standingIdleWithoutActivityNeverMarksIdle() throws Exception
+	{
+		start();
+		for (int i = 0; i < 20; i++)
+		{
+			tick();
+		}
+		check("standing idle keeps idleSince null", "null", idleSince());
+		plugin.shutDown();
+	}
+
+	private void stoppedAnimationMarksIdleAfterActivityTicks() throws Exception
+	{
+		start();
+		animation = 879;
+		tick();
+		check("animating is not idle", "null", idleSince());
+		animation = -1;
+		for (int i = 1; i < StatusTracker.ACTIVITY_IDLE_TICKS; i++)
+		{
+			tick();
+		}
+		check("short animation gap is not idle", "null", idleSince());
+		long before = System.currentTimeMillis();
+		tick();
+		long idleSince = Long.parseLong(idleSince());
+		check("stopped animation marks idle", true, idleSince >= before && idleSince <= System.currentTimeMillis());
+		tick();
+		check("idleSince stays at the first idle tick", idleSince, Long.parseLong(idleSince()));
+		plugin.shutDown();
+	}
+
+	private void endedCombatMarksIdleAfterActivityTicks() throws Exception
+	{
+		start();
+		HitsplatApplied onMe = new HitsplatApplied();
+		onMe.setActor(player);
+		onMe.setHitsplat(hitsplat(DAMAGE_OTHER));
+		plugin.onHitsplatApplied(onMe);
+		for (int i = 0; i < StatusTracker.COMBAT_TICKS; i++)
+		{
+			tick();
+		}
+		check("combat is not idle", "null", idleSince());
+		for (int i = 1; i < StatusTracker.ACTIVITY_IDLE_TICKS; i++)
+		{
+			tick();
+		}
+		check("just after combat is not idle yet", "null", idleSince());
+		tick();
+		check("ended combat marks idle", true, !"null".equals(idleSince()));
+		plugin.shutDown();
+	}
+
+	private void resumedActivityOrInputClearsIdle() throws Exception
+	{
+		start();
+		becomeIdle();
+		animation = 879;
+		tick();
+		check("resumed animation clears idle", "null", idleSince());
+
+		becomeIdle();
+		keyboardIdle = 0;
+		tick();
+		check("keyboard input clears idle", "null", idleSince());
+		for (int i = 0; i < StatusTracker.ACTIVITY_IDLE_TICKS; i++)
+		{
+			keyboardIdle++;
+			tick();
+		}
+		check("idle stays clear after input until activity resumes", "null", idleSince());
+		plugin.shutDown();
+	}
+
+	private void becomeIdle() throws Exception
+	{
+		animation = 879;
+		tick();
+		animation = -1;
+		for (int i = 0; i < StatusTracker.ACTIVITY_IDLE_TICKS; i++)
+		{
+			tick();
+		}
+		check("activity then stillness is idle", true, !"null".equals(idleSince()));
+	}
+
 	private static void dosesCountEachAbsorptionPotionAndClampToFullInventory()
 	{
 		check("doses", 10, StatusTracker.doses(new int[]{11734, 11735, 11736, 11737, -1}));
@@ -251,6 +345,11 @@ public class PipCompanionPluginTest
 	private String json() throws Exception
 	{
 		return new String(Files.readAllBytes(statusFile), StandardCharsets.UTF_8).replaceAll("\"tickTs\":\\d+", "\"tickTs\":T");
+	}
+
+	private String idleSince() throws Exception
+	{
+		return json().replaceAll(".*\"idleSince\":(\\w+)}", "$1");
 	}
 
 	private String tail() throws Exception

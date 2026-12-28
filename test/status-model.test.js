@@ -148,7 +148,7 @@ test('unrelated snapshot timers cannot change herb readiness', () => {
 
 test('saved settings restore the full configuration after bar settings disappear', () => {
   const original = { snapshotPath: '/home/player/snapshot.json', liveVitalsPort: 5030,
-    herbPatches: ['Ardougne herb', 'Catherby herb'] };
+    herbPatches: ['Ardougne herb', 'Catherby herb'], dailies: ['battlestaves', 'herbBoxes'] };
   const saved = status.parseSavedSettings(JSON.stringify({ schemaVersion: 1, settings: original }));
   assert.deepEqual(JSON.parse(JSON.stringify(status.resolveSettings({}, saved))), original);
   assert.equal(status.resolveSettings({ liveVitalsPort: 5040 }, saved).snapshotPath, original.snapshotPath);
@@ -156,11 +156,13 @@ test('saved settings restore the full configuration after bar settings disappear
 });
 
 test('explicit empty settings and disabled live vitals override the saved configuration', () => {
-  const saved = { snapshotPath: '/home/player/snapshot.json', liveVitalsPort: 5030, herbPatches: ['A'] };
-  const resolved = status.resolveSettings({ snapshotPath: '', liveVitalsPort: 0, herbPatches: [] }, saved);
+  const saved = { snapshotPath: '/home/player/snapshot.json', liveVitalsPort: 5030, herbPatches: ['A'],
+    dailies: ['herbBoxes'] };
+  const resolved = status.resolveSettings({ snapshotPath: '', liveVitalsPort: 0, herbPatches: [], dailies: [] }, saved);
   assert.equal(resolved.snapshotPath, '');
   assert.equal(resolved.liveVitalsPort, 0);
   assert.equal(resolved.herbPatches.length, 0);
+  assert.equal(resolved.dailies.length, 0);
 });
 
 test('invalid saved settings cannot bypass validation', () => {
@@ -168,8 +170,9 @@ test('invalid saved settings cannot bypass validation', () => {
     assert.equal(status.parseSavedSettings(text), null);
   }
   const saved = status.parseSavedSettings(JSON.stringify({ schemaVersion: 1,
-    settings: { snapshotPath: 'https://example.com/data.json', liveVitalsPort: 70000, herbPatches: [42] } }));
+    settings: { snapshotPath: 'https://example.com/data.json', liveVitalsPort: 70000, herbPatches: [42], dailies: ['<b>sand</b>'] } }));
   assert.equal(saved.snapshotPath, '');
+  assert.equal(saved.dailies.length, 0);
   assert.equal(saved.liveVitalsPort, 0);
   assert.equal(saved.herbPatches.length, 0);
 });
@@ -210,26 +213,6 @@ test('absorption doses add up across potions and an export without inventory sta
   assert.equal(export2({}).doses, null);
 });
 
-test('dailies show what is claimable and reset at midnight UTC', () => {
-  const dailies = {
-    herbBoxes: { unlocked: true, claimed: false, claimedCount: 5, max: 15 },
-    battlestaves: { unlocked: true, claimed: false },
-    sand: { unlocked: true, claimed: true },
-    bonemeal: { unlocked: true, claimed: false, claimedCount: 13, max: 13 },
-    dynamite: { unlocked: false, claimed: false },
-    bogus: { unlocked: true, claimed: false },
-  };
-  const today = JSON.parse(JSON.stringify(status.dailyStatus(export2({ dailies }), now)));
-  assert.deepEqual(today.list.map((d) => [d.key, d.left]), [['herbBoxes', 10], ['battlestaves', null]]);
-  assert.equal(today.stale, false);
-  assert.equal(today.resetIn, 2 * 60 * minute);
-  const yesterday = JSON.parse(JSON.stringify(status.dailyStatus(export2({ dailies }, '2026-12-08T23:00:00Z'), now)));
-  assert.equal(yesterday.stale, true);
-  assert.deepEqual(yesterday.list.map((d) => [d.key, d.left]),
-    [['herbBoxes', 15], ['battlestaves', null], ['sand', null], ['bonemeal', 13]]);
-  assert.equal(status.dailyStatus(export2({}), now), null);
-});
-
 test('the live context path needs a numeric RuneLite pid', () => {
   assert.equal(status.livePath('/run/user/1000', 4242), '/run/user/1000/runelite-pip-4242.json');
   assert.equal(status.livePath('/run/user/1000/', 4242), '/run/user/1000/runelite-pip-4242.json');
@@ -243,7 +226,11 @@ test('a live context update is used only while fresh and valid in every field', 
   for (const changes of [
     { version: 2 }, { tickTs: now - 5001 }, { tickTs: now + 1 }, { combat: 'true' }, { idleMs: -1 },
     { idleMs: 1.5 }, { absorption: 1001 }, { doses: 113 }, { surgeAt: 'now' }, { logoutMs: undefined },
+    { idleSince: -1 }, { idleSince: 'now' },
   ]) assert.equal(live(changes), null, JSON.stringify(changes));
+  assert.equal(live({}).idleSince, null);
+  assert.equal(live({ idleSince: null }).idleSince, null);
+  assert.equal(live({ idleSince: now - minute }).idleSince, now - minute);
   assert.equal(status.parseLiveContext('{', now), null);
 });
 
@@ -283,20 +270,30 @@ test('live absorption replaces the notice and turns low below the named threshol
   assert.equal(low.tone, 'danger');
 });
 
-test('combat shows HP and Prayer, falling back to HP loss or active prayer', () => {
+test('combat always shows HP and Prayer, falling back to HP loss or active prayer', () => {
   const vitals = { hp: points(72, 99), prayer: points(34, 74), praying: true };
   assert.deepEqual(pill({ vitals }).shown, ['hp:72', 'prayer:34']);
+  assert.equal(pill({ vitals }).tone, 'combat');
   assert.deepEqual(pill({ vitals: { ...vitals, hp: points(99, 99) } }).shown, ['hp:99', 'prayer:34']);
-  assert.deepEqual(pill({ vitals: { ...vitals, praying: false } }).shown, ['hp:72']);
+  assert.deepEqual(pill({ vitals: { ...vitals, praying: false } }).shown, ['hp:72', 'prayer:34']);
   assert.equal(pill({ vitals: { ...vitals, hp: points(20, 99) } }).tone, 'danger');
   assert.deepEqual(pill({ vitals: { hp: points(99, 99), prayer: points(74, 74), praying: false } }).shown, []);
   assert.deepEqual(pill({ vitals, live: live({ combat: false }) }).shown, []);
+});
+
+test('live combat turns the pill red and keeps prayer visible while it is off', () => {
+  const state = pill({ live: live({ combat: true, logoutMs: null, hp: 72, hpMax: 99, prayer: 0, prayerMax: 74 }) });
+  assert.deepEqual(state.shown, ['hp:72', 'prayer:0']);
+  assert.equal(state.tone, 'combat');
+  const low = pill({ live: live({ combat: true, logoutMs: null, hp: 12, hpMax: 99, prayer: 30, prayerMax: 74 }) });
+  assert.equal(low.tone, 'danger');
 });
 
 test('an idle notice shows the time since it alone, and the logout warning takes over', () => {
   const vitals = { hp: points(72, 99), prayer: points(74, 74), praying: false };
   const idle = pill({ vitals, notices: { idle: now - 134 * second } });
   assert.deepEqual(idle.shown, ['idle:2:14']);
+  assert.equal(idle.tone, 'idle');
   assert.equal(idle.readings[0].progress, 134 / 300);
   const logout = pill({ notices: { idle: now - 280 * second, logout: now - 5 * second } });
   assert.deepEqual(logout.shown, ['logout:0:15']);
@@ -304,9 +301,36 @@ test('an idle notice shows the time since it alone, and the logout warning takes
   assert.deepEqual(pill({ notices: { logout: now - 20 * second } }).shown, []);
 });
 
+test('standing around without prior activity stays quiet until the logout countdown', () => {
+  const standing = pill({ live: live({ idleMs: 134 * second, logoutMs: 166 * second }) });
+  assert.deepEqual(standing.shown, []);
+  assert.equal(standing.tone, 'quiet');
+  assert.equal(standing.details.idleMs, 134 * second + 200);
+  const logout = pill({ live: live({ idleMs: 255 * second, logoutMs: 45 * second }) });
+  assert.deepEqual(logout.shown, ['logout:0:45']);
+  assert.equal(logout.tone, 'danger');
+});
+
+test('the companion marks idle once activity stops, counting from when it stopped', () => {
+  const state = pill({ live: live({ idleMs: 134 * second, logoutMs: 166 * second, idleSince: now - 74 * second }) });
+  assert.deepEqual(state.shown, ['idle:1:14']);
+  assert.equal(state.tone, 'idle');
+  assert.equal(state.details.idleMs, 74 * second);
+  assert.ok(Math.abs(state.readings[0].progress - 134.2 / 300) < 1e-9);
+  assert.equal(pill({ live: live({ combat: true, logoutMs: null, idleSince: now - second }) }).tone, 'combat');
+});
+
+test('idle after activity outranks a Power surge and herb reminders in the pill color', () => {
+  const route = status.summarizeRoute({ A: { state: 'HARVESTABLE', readyAt: null } }, ['A'], now);
+  const herbs = pill({ route, notices: { idle: now - minute } });
+  assert.deepEqual(herbs.shown, ['idle:1:00']);
+  assert.equal(herbs.tone, 'idle');
+  const surge = pill({ live: live({ nmz: true, absorption: 600, surgeAt: now - second, idleSince: now - 10 * second }) });
+  assert.deepEqual(surge.shown, ['surge:', 'absorption:600']);
+  assert.equal(surge.tone, 'idle');
+});
+
 test('live idle time counts from the tick and the countdown appears in the last minute', () => {
-  assert.deepEqual(pill({ live: live({ idleMs: 59 * second }) }).shown, []);
-  assert.deepEqual(pill({ live: live({ idleMs: 134 * second, logoutMs: 166 * second }) }).shown, ['idle:2:14']);
   const logout = pill({ live: live({ idleMs: 255 * second, logoutMs: 45 * second }) });
   assert.deepEqual(logout.shown, ['logout:0:45']);
   assert.ok(Math.abs(logout.readings[0].progress - 44.8 / 60) < 1e-9);
@@ -322,15 +346,15 @@ test('stale live context and a closed client clear game readings but keep herbs'
     vitals: { hp: points(10, 99), prayer: points(1, 74) } }).shown, ['herbs:']);
 });
 
-test('when quiet, ready herbs, a new best trade and dailies fill the pill, else the gem shows', () => {
-  const dailies = { herbBoxes: { unlocked: true, claimed: false, claimedCount: 0, max: 15 },
-    battlestaves: { unlocked: true, claimed: false } };
+test('when quiet, ready herbs and a new best trade fill the pill, else the gem shows', () => {
+  const dailies = { herbBoxes: { unlocked: true, claimed: false, claimedCount: 0, max: 15 } };
   const data = { ...export2({ dailies }), herbs: snapshot([patch('A', 'GROWING', after(4))]).herbs };
   const route = status.summarizeRoute(data.herbs, ['A'], now);
-  assert.deepEqual(pill({ snapshot: data, route }).shown, ['herbs:4m', 'dailies:2']);
+  assert.deepEqual(pill({ snapshot: data, route }).shown, ['herbs:4m']);
+  assert.equal(pill({ snapshot: data, route }).details.dailies, null);
   assert.deepEqual(pill({ snapshot: data, route, market: { total: 145800, at: now - second } }).shown,
     ['herbs:4m', 'market:146k']);
-  assert.deepEqual(pill({ snapshot: data, market: { total: 145800, at: now - 30 * second } }).shown, ['dailies:2']);
+  assert.deepEqual(pill({ snapshot: data, market: { total: 145800, at: now - 30 * second } }).shown, []);
   const quiet = pill({ snapshot: export2({}) });
   assert.deepEqual(quiet.shown, []);
   assert.equal(quiet.tone, 'quiet');
@@ -348,16 +372,15 @@ test('the companion carries combat vitals without Custom Stat Layout', () => {
 
 test('ready reminders stay out of combat and NMZ even when one slot is free', () => {
   const route = status.summarizeRoute({ A: { state: 'ready' } }, ['A'], now);
-  const daily = { sand: { unlocked: true, claimed: false } };
-  const snapshot = { ...nmzExport([{ name: 'Absorption (4)' }]), dailies: status.readDailies(daily) };
+  const snapshot = nmzExport([{ name: 'Absorption (4)' }]);
   const vitals = { hp: points(1, 99), prayer: points(74, 74) };
   assert.deepEqual(pill({ snapshot, route, vitals }).shown, ['doses:4']);
-  assert.deepEqual(pill({ route, vitals: { ...vitals, praying: false } }).shown, ['hp:1']);
+  assert.deepEqual(pill({ route, vitals: { ...vitals, praying: false } }).shown, ['hp:1', 'prayer:74']);
   assert.deepEqual(pill({ route, snapshot, notices: { idle: now - minute } }).shown, ['idle:1:00']);
 });
 
 test('idle progress follows the client timeout and a new NMZ alert beats idle', () => {
-  const state = pill({ live: live({ idleMs: 120000, logoutMs: 1080000 }) });
+  const state = pill({ live: live({ idleMs: 120000, logoutMs: 1080000, idleSince: now - minute }) });
   assert.ok(Math.abs(state.readings[0].progress - 120200 / 1200000) < 1e-9);
   const notices = { idle: now - minute, surge: now - second };
   assert.deepEqual(pill({ snapshot: nmzExport([{ name: 'Absorption (3)' }]), notices }).shown, ['surge:', 'doses:3']);
@@ -375,4 +398,70 @@ test('an unavailable live inventory does not borrow doses from an old snapshot',
   const snapshot = nmzExport([{ name: 'Absorption (4)' }]);
   const state = pill({ snapshot, live: live({ nmz: true, absorption: 670 }) });
   assert.deepEqual(state.shown, ['absorption:670']);
+});
+
+test('tracked dailies keep only known keys once each, in the configured order', () => {
+  const keys = (dailies) => Array.from(status.normalizeSettings({ dailies }).dailies);
+  assert.deepEqual(keys(['battlestaves', 'herbBoxes', 'battlestaves']), ['battlestaves', 'herbBoxes']);
+  const junk = Array.from({ length: 40 }, (_, i) => `junk${i}`);
+  assert.deepEqual(keys([...junk, 42, null, '<b>sand</b>', 'Sand', ' sand', 'sand']), ['sand']);
+  assert.deepEqual(keys('herbBoxes'), []);
+  assert.deepEqual(keys(undefined), []);
+  assert.deepEqual(keys([...status.DAILIES].reverse()), [...status.DAILIES].reverse());
+});
+
+test('omitted dailies restore from saved settings and an explicit empty list clears them', () => {
+  const saved = { dailies: ['herbBoxes', 'battlestaves'] };
+  assert.deepEqual(Array.from(status.resolveSettings({ snapshotPath: '' }, saved).dailies), ['herbBoxes', 'battlestaves']);
+  assert.deepEqual(Array.from(status.resolveSettings({ dailies: [] }, saved).dailies), []);
+  assert.deepEqual(Array.from(status.resolveSettings({ dailies: ['sand'] }, saved).dailies), ['sand']);
+});
+
+const allDailies = {
+  herbBoxes: { unlocked: true, claimed: false, claimedCount: 5, max: 15 },
+  battlestaves: { unlocked: true, claimed: false },
+  pureEssence: { unlocked: true, claimed: false },
+  sand: { unlocked: true, claimed: false, claimedCount: 0, max: 84 },
+  bonemeal: { unlocked: false, claimed: false },
+};
+const dailyKeys = (result) => Array.from(result.list, (d) => `${d.key}:${d.left}`);
+
+test('daily status is off until dailies are tracked', () => {
+  const data = export2({ dailies: allDailies });
+  assert.equal(status.dailyStatus(data, [], now), null);
+  assert.equal(status.dailyStatus(data, undefined, now), null);
+  assert.equal(status.dailyStatus(export2({}), ['herbBoxes'], now), null);
+});
+
+test('daily status lists only tracked dailies left to claim, in the configured order', () => {
+  const result = status.dailyStatus(export2({ dailies: allDailies }), ['battlestaves', 'herbBoxes', 'bonemeal'], now);
+  assert.deepEqual(dailyKeys(result), ['battlestaves:null', 'herbBoxes:10']);
+  assert.equal(result.stale, false);
+  assert.equal(result.resetIn, 2 * 60 * minute);
+  const claimed = export2({ dailies: { ...allDailies,
+    herbBoxes: { unlocked: true, claimed: false, claimedCount: 15, max: 15 },
+    battlestaves: { unlocked: true, claimed: true } } });
+  assert.deepEqual(dailyKeys(status.dailyStatus(claimed, ['herbBoxes', 'battlestaves'], now)), []);
+});
+
+test('after 00:00 UTC an older export counts tracked dailies as available again', () => {
+  const claimed = { herbBoxes: { unlocked: true, claimed: true, claimedCount: 15, max: 15 },
+    battlestaves: { unlocked: true, claimed: true }, sand: { unlocked: true, claimed: true } };
+  const later = now + 3 * 60 * minute;
+  const result = status.dailyStatus(export2({ dailies: claimed }), ['herbBoxes', 'battlestaves'], later);
+  assert.equal(result.stale, true);
+  assert.deepEqual(dailyKeys(result), ['herbBoxes:15', 'battlestaves:null']);
+});
+
+test('the pill counts tracked dailies only while quiet and something is left to claim', () => {
+  const data = export2({ dailies: allDailies });
+  assert.deepEqual(pill({ snapshot: data, dailies: ['herbBoxes', 'battlestaves'] }).shown, ['dailies:2']);
+  assert.deepEqual(pill({ snapshot: data, dailies: [] }).shown, []);
+  assert.deepEqual(pill({ snapshot: data }).shown, []);
+  const claimed = export2({ dailies: { ...allDailies, battlestaves: { unlocked: true, claimed: true } } });
+  assert.deepEqual(pill({ snapshot: claimed, dailies: ['battlestaves'] }).shown, []);
+  const combat = { hp: points(50, 99), prayer: points(74, 74) };
+  assert.deepEqual(pill({ snapshot: data, dailies: ['herbBoxes'], vitals: combat }).shown, ['hp:50', 'prayer:74']);
+  const nmz = { ...nmzExport([{ name: 'Absorption (4)' }]), dailies: data.dailies };
+  assert.deepEqual(pill({ snapshot: nmz, dailies: ['herbBoxes'] }).shown, ['doses:4']);
 });

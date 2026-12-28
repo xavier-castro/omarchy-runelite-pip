@@ -142,12 +142,15 @@ public class PipCompanionPlugin extends Plugin
 		}
 		wasInNmz = nmz;
 
+		boolean combat = tracker.inCombat(tick);
 		int idleTicks = Math.min(client.getKeyboardIdleTicks(), client.getMouseIdleTicks());
+		long nowMs = System.currentTimeMillis();
+		tracker.onTick(nowMs, combat || local.getAnimation() != -1 || local.getInteracting() != null, idleTicks);
 		String json = tracker.toJson(
-			System.currentTimeMillis(),
+			nowMs,
 			client.getBoostedSkillLevel(Skill.HITPOINTS), client.getRealSkillLevel(Skill.HITPOINTS),
 			client.getBoostedSkillLevel(Skill.PRAYER), client.getRealSkillLevel(Skill.PRAYER),
-			tracker.inCombat(tick),
+			combat,
 			idleTicks,
 			client.getIdleTimeout(),
 			nmz,

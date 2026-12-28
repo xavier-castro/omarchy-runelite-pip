@@ -188,8 +188,15 @@ PanelWindow {
         id: capture
         anchors.fill: parent
         captureSource: window.mapped && window.toplevel ? window.toplevel.wayland : null
-        live: window.mapped
+        live: false
         paintCursor: false
+
+        Timer {
+          interval: 1000 / 20
+          repeat: true
+          running: window.mapped && capture.captureSource !== null
+          onTriggered: capture.captureFrame()
+        }
       }
 
       Column {

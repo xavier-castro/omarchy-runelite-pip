@@ -17,7 +17,7 @@ Left-click the bar widget to toggle details. Right-click it to refresh. Middle-c
 Preconditions: Use the [widget setup](../../../../README.md) with a test character, Character Snapshot and a configured route. Confirm the widget with `omarchy plugin list | grep runelite-pip`.
 
 - Open details and compare the rows with the latest export. Expect only the configured herb patches. Check the sprout, countdown and current vitals share one pill. Hover to see maximum points. Click again to close. Reopen and click outside to dismiss.
-- Compare the estimated batch with the [market rules](../../../../README.md#seed-to-sapling-estimates). Expect fresh buy and sell quotes, net profit after pots and tax, and a batch of at most 200. Check the unavailable state separately when offline.
+- Compare the estimated batch with the [market rules](../../../../README.md#seed-to-sapling-estimates). Expect fresh buy and sell quotes, net profit after pots and tax, and a batch of exactly 200 on every trade. Check the unavailable state separately when offline.
 - Record the intended game address with `hyprctl -j activewindow | jq .address`. Switch away and middle-click the pill. Verify the same active address. Repeat with only Bolt open, then with neither open. Expect the existing Bolt window and a new launcher respectively.
 - After a changed export, right-click and reopen. Confirm the changed estimate. Check that an incomplete route prevents the ready highlight.
 - With the live feed enabled, compare HP and Prayer before and after logout. With snapshot vitals, check the 90-second expiry separately.

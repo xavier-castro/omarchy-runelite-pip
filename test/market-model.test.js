@@ -236,3 +236,118 @@ test('a fresh request switches hourly buckets after the publication delay', () =
   assert.equal(Number(query(now + 5 * minute - 1)), seconds(now - 120 * minute));
   assert.equal(Number(query(now + 5 * minute)), seconds(now - 60 * minute));
 });
+
+function garden(items) {
+  const { latest, hourly } = sample();
+  const daily = { timestamp: seconds(Date.parse('2026-12-17T00:00:00Z')), data: {} };
+  for (const [id, price] of Object.entries({ 21483: 500, ...items })) {
+    latest.data[id] = { high: price + 1, low: price, highTime: seconds(now), lowTime: seconds(now) };
+    hourly.data[id] = { avgHighPrice: price + 2, avgLowPrice: price, highPriceVolume: 50, lowPriceVolume: 50 };
+    daily.data[id] = { avgHighPrice: price + 3, avgLowPrice: price, highPriceVolume: 12000, lowPriceVolume: 8000 };
+  }
+  return { latest, hourly, daily };
+}
+
+function picks({ latest, hourly, daily }, level = 99, at = now) {
+  return plain(market.rankedCrops(market.parsePrices(output(latest, hourly)),
+    market.parseDaily(JSON.stringify(daily)), level, at));
+}
+
+test('rank one crop per patch by growing time, after all seeds, compost, missed harvests and per-item tax', () => {
+  const data = garden({ 5306: 7, 5931: 1000, 5309: 7, 5998: 1100, 5320: 7, 5986: 83 });
+  const result = picks(data);
+  assert.equal(result.state, 'ready');
+  // Yanillian earns more per harvest, but jute grows ten minutes faster.
+  assert.deepEqual(result.crops.map(c => [c.seed, c.count, c.minutes, c.net, c.rate, c.volume]), [
+    ['Jute', 3, 50, 23281, 27937, 20000],
+    ['Sweetcorn', 3, 60, 1312, 1312, 20000],
+  ]);
+  assert.deepEqual(picks(data, 12).crops, []);
+  assert.deepEqual(picks(data, 13).crops.map(c => c.seed), ['Jute']);
+});
+
+test('a profitable but thin crop loses to a liquid alternative on either side of the market', () => {
+  const data = garden({ 5306: 7, 5931: 1000, 31545: 30, 31460: 9000 });
+  assert.equal(picks(data).crops[0].seed, 'Cotton');
+  for (const [bucket, id, key, min] of [
+    ['daily', 31460, 'highPriceVolume', 5000], ['daily', 31460, 'lowPriceVolume', 5000],
+    ['daily', 31545, 'lowPriceVolume', 1000], ['hourly', 31545, 'highPriceVolume', 25],
+    ['hourly', 31460, 'lowPriceVolume', 25],
+  ]) {
+    data[bucket].data[id][key] = min - 1;
+    assert.equal(picks(data).crops[0].seed, 'Jute');
+    data[bucket].data[id][key] = min;
+    assert.equal(picks(data).crops[0].seed, 'Cotton');
+  }
+});
+
+test('low daily proceeds, missing averages or stale quotes cannot justify planting', () => {
+  const data = garden({ 22879: 9000, 231: 1200 });
+  assert.equal(picks(data).crops[0].seed, 'Snape grass');
+  data.daily.data[231].avgLowPrice = 580;
+  assert.equal(picks(data).state, 'none');
+  data.daily.data[231].avgLowPrice = null;
+  assert.deepEqual(picks(data).crops, []);
+  data.daily.data[231].avgLowPrice = 1200;
+  data.latest.data[231].lowTime -= 3601;
+  assert.deepEqual(picks(data).crops, []);
+  assert.equal(picks(data, 99, now + 150 * minute).state, 'stale');
+});
+
+test('regrowing plants show one-time cost and rate for a full refill without another seed', () => {
+  const data = garden({ 5280: 77, 6016: 1500 });
+  const cactus = picks(data).crops[0];
+  assert.equal(cactus.setup, 583);
+  assert.equal(cactus.grow, 560);
+  assert.equal(cactus.minutes, 75);
+  assert.equal(cactus.net, 14700);
+  assert.equal(cactus.rate, 11760);
+});
+
+test('a failed or outdated day blocks crops independently of saplings', () => {
+  const data = garden({ 5295: 1000, 207: 4000 });
+  assert.equal(picks(data).crops[0].seed, 'Ranarr');
+  data.daily.timestamp -= 86400;
+  assert.equal(picks(data).state, 'stale');
+  data.daily = null;
+  assert.equal(picks(data).state, 'unavailable');
+  assert.equal(ranked(data).state, 'trade');
+  assert.equal(market.parseDaily('{'), null);
+});
+
+test('the daily price request rolls over after publication and never contains a player identifier', () => {
+  const midnight = Date.parse('2026-12-19T00:00:00Z');
+  const url = 'https://prices.runescape.wiki/api/v1/osrs/24h?timestamp=';
+  assert.equal(market.dailyCommand(midnight + 4 * minute).at(-1), url + seconds(midnight - 2 * 86400000));
+  assert.equal(market.dailyCommand(midnight + 5 * minute).at(-1), url + seconds(midnight - 86400000));
+});
+
+test('a dry hops market is marked skip while liquid herbs remain available', () => {
+  const data = garden({ 5295: 1000, 207: 4000, 5309: 7, 5998: 1100, 5318: 2, 1942: 50 });
+  data.hourly.data[5998].lowPriceVolume = 0;
+  assert.deepEqual(picks(data).skipped, ['hops']);
+  data.hourly.data[5998].lowPriceVolume = 50;
+  assert.equal(picks(data).crops.find(c => c.patch === 'hops').count, 4);
+  assert.deepEqual(picks(data).skipped, []);
+});
+
+test('thin compost or a stale compost quote stops all planting picks', () => {
+  const data = garden({ 5295: 100, 207: 4000 });
+  data.daily.data[21483].highPriceVolume = 999;
+  assert.equal(picks(data).state, 'none');
+  data.daily.data[21483].highPriceVolume = 1000;
+  data.latest.data[21483].highTime -= 3601;
+  assert.equal(picks(data).state, 'stale');
+  delete data.daily.data[21483];
+  assert.equal(picks(data).state, 'unavailable');
+});
+
+test('plant-once inputs can trade slowly but the harvested berries still need buyers', () => {
+  const data = garden({ 5105: 100, 239: 710, 5106: 20, 6018: 180 });
+  data.hourly.data[5105].highPriceVolume = 1;
+  assert.equal(picks(data).crops[0].seed, 'Whiteberry');
+  data.hourly.data[239].highPriceVolume = 1;
+  assert.equal(picks(data).crops[0].seed, 'Poison ivy');
+  data.daily.data[6018].lowPriceVolume = 4999;
+  assert.equal(picks(data).state, 'none');
+});

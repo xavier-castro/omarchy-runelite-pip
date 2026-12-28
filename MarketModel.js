@@ -1,6 +1,6 @@
 .pragma library
 
-// Seed -> sapling margins from the OSRS Wiki real-time prices API. Pure
+// Farming and seed -> sapling margins from the OSRS Wiki real-time prices API. Pure
 // functions over the response text, so the rules run under Node.
 
 var API = "https://prices.runescape.wiki/api/v1/osrs/"
@@ -13,7 +13,7 @@ var MAX_TRADE_AGE = 30 * 60000
 var MAX_HOUR_AGE = 135 * 60000
 // Wiki timestamps can run slightly ahead of the local clock.
 var CLOCK_SKEW = 60000
-// Every recommendation assumes buying this many seeds.
+// Every sapling recommendation assumes buying this many seeds.
 var BATCH_SIZE = 200
 var POT = 5354
 var TAX_RATE = 0.02
@@ -44,12 +44,66 @@ var SAPLINGS = [
   { seed: "Redwood tree seed", seedId: 22871, sapling: "Redwood sapling", saplingId: 22859 }
 ]
 
+var ULTRACOMPOST = 21483
+var CROP_TRADE_AGE = 60 * 60000
+var DAILY_INPUT_VOLUME = 1000
+var DAILY_PRODUCE_VOLUME = 5000
+
+// Estimated full harvests at 99 Farming. A refill time means the plant stays in the patch.
+var CROPS = [
+  { patch: "allotment", seed: "Potato", seedId: 5318, produce: 1942, level: 1, count: 3, grow: 40, harvest: 25 },
+  { patch: "allotment", seed: "Onion", seedId: 5319, produce: 1957, level: 5, count: 3, grow: 40, harvest: 25 },
+  { patch: "allotment", seed: "Cabbage", seedId: 5324, produce: 1965, level: 7, count: 3, grow: 40, harvest: 25 },
+  { patch: "allotment", seed: "Tomato", seedId: 5322, produce: 1982, level: 12, count: 3, grow: 40, harvest: 25 },
+  { patch: "allotment", seed: "Sweetcorn", seedId: 5320, produce: 5986, level: 20, count: 3, grow: 60, harvest: 25 },
+  { patch: "allotment", seed: "Strawberry", seedId: 5323, produce: 5504, level: 31, count: 3, grow: 60, harvest: 25 },
+  { patch: "allotment", seed: "Watermelon", seedId: 5321, produce: 5982, level: 47, count: 3, grow: 80, harvest: 25 },
+  { patch: "allotment", seed: "Snape grass", seedId: 22879, produce: 231, level: 61, count: 3, grow: 70, harvest: 35 },
+  { patch: "hops", seed: "Barley", seedId: 5305, produce: 6006, level: 3, count: 4, grow: 40, harvest: 27 },
+  { patch: "hops", seed: "Hammerstone", seedId: 5307, produce: 5994, level: 4, count: 4, grow: 40, harvest: 27 },
+  { patch: "hops", seed: "Asgarnian", seedId: 5308, produce: 5996, level: 8, count: 4, grow: 50, harvest: 27 },
+  { patch: "hops", seed: "Jute", seedId: 5306, produce: 5931, level: 13, count: 3, grow: 50, harvest: 27 },
+  { patch: "hops", seed: "Yanillian", seedId: 5309, produce: 5998, level: 16, count: 4, grow: 60, harvest: 27 },
+  { patch: "hops", seed: "Flax", seedId: 31541, produce: 1779, level: 18, count: 3, grow: 60, harvest: 35 },
+  { patch: "hops", seed: "Krandorian", seedId: 5310, produce: 6000, level: 21, count: 4, grow: 70, harvest: 27 },
+  { patch: "hops", seed: "Wildblood", seedId: 5311, produce: 6002, level: 28, count: 4, grow: 80, harvest: 27 },
+  { patch: "hops", seed: "Hemp", seedId: 31543, produce: 31457, level: 37, count: 3, grow: 80, harvest: 25 },
+  { patch: "hops", seed: "Cotton", seedId: 31545, produce: 31460, level: 71, count: 3, grow: 100, harvest: 15 },
+  { patch: "herb", seed: "Guam", seedId: 5291, produce: 199, level: 9, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Marrentill", seedId: 5292, produce: 201, level: 14, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Tarromin", seedId: 5293, produce: 203, level: 19, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Harralander", seedId: 5294, produce: 205, level: 26, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Ranarr", seedId: 5295, produce: 207, level: 32, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Toadflax", seedId: 5296, produce: 3049, level: 38, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Irit", seedId: 5297, produce: 209, level: 44, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Avantoe", seedId: 5298, produce: 211, level: 50, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Kwuarm", seedId: 5299, produce: 213, level: 56, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Snapdragon", seedId: 5300, produce: 3051, level: 62, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Huasca", seedId: 30088, produce: 30094, level: 65, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Cadantine", seedId: 5301, produce: 215, level: 67, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Lantadyme", seedId: 5302, produce: 2485, level: 73, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Dwarf weed", seedId: 5303, produce: 217, level: 79, count: 1, grow: 80, harvest: 9 },
+  { patch: "herb", seed: "Torstol", seedId: 5304, produce: 219, level: 85, count: 1, grow: 80, harvest: 9 },
+  { patch: "flower", seed: "Limpwurt", seedId: 5100, produce: 225, level: 26, count: 1, grow: 20, harvest: 8 },
+  { patch: "seaweed", seed: "Seaweed spore", seedId: 21490, produce: 21504, level: 23, count: 1, grow: 40, harvest: 33, loss: 20 },
+  { patch: "bush", seed: "Jangerberry", seedId: 5104, produce: 247, level: 48, count: 1, grow: 160, harvest: 15, refill: 80 },
+  { patch: "bush", seed: "Poison ivy", seedId: 5106, produce: 6018, level: 70, count: 1, grow: 160, harvest: 15, refill: 80 },
+  { patch: "bush", seed: "Whiteberry", seedId: 5105, produce: 239, level: 59, count: 1, grow: 160, harvest: 15, refill: 80 },
+  { patch: "cactus", seed: "Cactus", seedId: 5280, produce: 6016, level: 55, count: 1, grow: 560, harvest: 10, refill: 75 },
+  { patch: "fruit", seed: "Papaya sapling", seedId: 5501, produce: 5972, level: 57, count: 1, grow: 960, harvest: 6, refill: 240 },
+  { patch: "fruit", seed: "Palm sapling", seedId: 5502, produce: 5974, level: 68, count: 1, grow: 960, harvest: 6, refill: 240 }
+]
+
+function curlCommand() {
+  return ["curl", "--silent", "--show-error", "--fail", "--connect-timeout", "5", "--max-time", "15",
+    "--user-agent", USER_AGENT]
+}
+
 function fetchCommand(now) {
   // The unqualified hourly endpoint can lag a full bucket. Allow five minutes
   // for publication before switching to the hour that just closed.
   var hourStart = (Math.floor((now - 5 * 60000) / 3600000) - 1) * 3600
-  return ["curl", "--silent", "--show-error", "--fail", "--connect-timeout", "5", "--max-time", "15",
-    "--user-agent", USER_AGENT, "--write-out", SEPARATOR, API + "latest", API + "1h?timestamp=" + hourStart]
+  return curlCommand().concat(["--write-out", SEPARATOR, API + "latest", API + "1h?timestamp=" + hourStart])
 }
 
 function isPrice(value) {
@@ -103,11 +157,18 @@ function parsePrices(output) {
   function buy(id) {
     buys[id] = side(latest.data[id], hourly.data[id], "high", "avgHighPrice", "highPriceVolume", "lowPriceVolume")
   }
+  function sell(id) {
+    sells[id] = side(latest.data[id], hourly.data[id], "low", "avgLowPrice", "lowPriceVolume", "highPriceVolume")
+  }
   buy(POT)
   SAPLINGS.forEach(function (pair) {
     buy(pair.seedId)
-    sells[pair.saplingId] = side(latest.data[pair.saplingId], hourly.data[pair.saplingId],
-      "low", "avgLowPrice", "lowPriceVolume", "highPriceVolume")
+    sell(pair.saplingId)
+  })
+  buy(ULTRACOMPOST)
+  CROPS.forEach(function (crop) {
+    buy(crop.seedId)
+    sell(crop.produce)
   })
   return { hourStart: hourly.timestamp * 1000, buys: buys, sells: sells }
 }
@@ -175,6 +236,84 @@ function rankedTrades(prices, now) {
   }
   if (fresh) return result("none")
   return result(stale ? "stale" : "unavailable")
+}
+
+function dailyStart(now) {
+  return (Math.floor((now - 5 * 60000) / 86400000) - 1) * 86400
+}
+
+function dailyCommand(now) {
+  return curlCommand().concat([API + "24h?timestamp=" + dailyStart(now)])
+}
+
+function parseDaily(text) {
+  var day = readData(text)
+  if (!day || !isCount(day.timestamp) || Array.isArray(day.data)) return null
+  var quotes = {}
+  function add(id) {
+    var row = day.data[id]
+    if (row && isCount(row.highPriceVolume) && isCount(row.lowPriceVolume)) quotes[id] = row
+  }
+  add(ULTRACOMPOST)
+  CROPS.forEach(function (crop) {
+    add(crop.seedId)
+    add(crop.produce)
+  })
+  if (!quotes[ULTRACOMPOST] || !isPrice(quotes[ULTRACOMPOST].avgHighPrice)) return null
+  return { start: day.timestamp, quotes: quotes }
+}
+
+function liquid(row, minimum) {
+  return row && row.highPriceVolume >= minimum && row.lowPriceVolume >= minimum
+}
+
+function rankedCrops(prices, daily, level, now) {
+  function empty(state) { return { state: state, crops: [] } }
+  if (!prices || !daily) return empty("unavailable")
+  if (!isFresh(prices.hourStart, now, MAX_HOUR_AGE) || daily.start !== dailyStart(now)) return empty("stale")
+
+  function inputCost(id, once) {
+    var buy = prices.buys[id]
+    var day = daily.quotes[id]
+    if (!buy || !liquid(day, DAILY_INPUT_VOLUME) || !isPrice(day.avgHighPrice)) return null
+    if (!isFresh(buy.tradedAt, now, CROP_TRADE_AGE)) return null
+    // A permanent plant only needs one purchase. Its produce must still trade actively.
+    if (once ? buy.volume < 1 : !isTraded(buy)) return null
+    return Math.max(buy.price, buy.average, day.avgHighPrice)
+  }
+
+  var quote = prices.buys[ULTRACOMPOST]
+  if (!quote) return empty("unavailable")
+  if (!isFresh(quote.tradedAt, now, CROP_TRADE_AGE)) return empty("stale")
+  var compost = inputCost(ULTRACOMPOST, false)
+  if (!compost) return empty("none")
+  var best = {}
+  CROPS.forEach(function (crop) {
+    if (level && crop.level > level) return
+    var buy = inputCost(crop.seedId, crop.refill)
+    var sell = prices.sells[crop.produce]
+    var day = daily.quotes[crop.produce]
+    if (!buy || !sell || !liquid(day, DAILY_PRODUCE_VOLUME) || !isPrice(day.avgLowPrice)) return
+    if (!isTraded(sell) || !isFresh(sell.tradedAt, now, CROP_TRADE_AGE)) return
+    var price = Math.min(sell.price, sell.average, day.avgLowPrice)
+    var proceeds = (price - tax(price)) * crop.harvest
+    var cost = buy * crop.count + compost
+    var minutes = crop.refill || crop.grow
+    var net = crop.refill ? proceeds : Math.floor(proceeds * (100 - (crop.loss || 10)) / 100) - cost
+    if (net <= 0) return
+    var previous = best[crop.patch]
+    if (previous && previous.net * minutes >= net * previous.minutes) return
+    best[crop.patch] = {
+      patch: crop.patch, seed: crop.seed, count: crop.count, grow: crop.grow, minutes: minutes,
+      net: net, rate: Math.round(net * 60 / minutes), setup: crop.refill ? cost : 0,
+      volume: day.highPriceVolume + day.lowPriceVolume
+    }
+  })
+  var crops = Object.keys(best).map(function (key) { return best[key] })
+  crops.sort(function (a, b) { return b.net * a.minutes - a.net * b.minutes })
+  if (!crops.length) return empty("none")
+  var skipped = ["allotment", "hops"].filter(function (patch) { return !best[patch] })
+  return { state: "ready", crops: crops, skipped: skipped }
 }
 
 // A translated "Buy %1 %2 @ %3 gp\nSell %1 %4 @ %5 gp" for each trade, a blank

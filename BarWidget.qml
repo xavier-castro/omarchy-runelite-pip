@@ -51,6 +51,8 @@ BarWidget {
   property var marketPrices: null
   property double marketFetchedAt: 0
   readonly property var marketTrades: Market.rankedTrades(marketPrices, now)
+  property var dailyPrices: null
+  property double dailyFetchedAt: 0
   property string bestTrade: ""
   property var marketSignal: null
   // { note, ok } for the last copied recommendation, matched by its text.
@@ -155,8 +157,18 @@ BarWidget {
     refreshMarket()
   }
 
+  onTabChanged: {
+    if (popupOpen && tab === "farming") refreshMarket()
+  }
+
   function refreshMarket() {
     var requestedAt = Date.now()
+    if (popupOpen && tab === "farming" && dailyPrices?.start !== Market.dailyStart(requestedAt)
+        && Market.shouldFetch(dailyFetchedAt, dailyFetch.running, requestedAt)) {
+      dailyFetchedAt = requestedAt
+      dailyFetch.command = Market.dailyCommand(requestedAt)
+      dailyFetch.running = true
+    }
     if (!Market.shouldFetch(marketFetchedAt, marketFetch.running, requestedAt)) return
     marketFetchedAt = requestedAt
     marketFetch.command = Market.fetchCommand(requestedAt)
@@ -341,6 +353,17 @@ BarWidget {
         root.now = Date.now()
         // A failed refresh keeps the last prices; rankedTrades drops them once stale.
         root.marketPrices = Market.parsePrices(text) || root.marketPrices
+      }
+    }
+  }
+
+  Process {
+    id: dailyFetch
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        root.now = Date.now()
+        root.dailyPrices = Market.parseDaily(text)
       }
     }
   }
@@ -549,6 +572,7 @@ BarWidget {
         options: [
           { value: "player", label: strings.t("tab.player") },
           { value: "timers", label: strings.t("tab.timers") },
+          { value: "farming", label: strings.t("tab.farming") },
           { value: "saplings", label: strings.t("tab.saplings") }
         ]
         value: root.tab
@@ -562,7 +586,8 @@ BarWidget {
         height: popup.contentHeight - popup.verticalContentInset - tabs.height - body.spacing
         contentWidth: width
         contentHeight: root.tab === "player" ? playerTab.implicitHeight
-          : root.tab === "timers" ? timersTab.implicitHeight : marketSection.implicitHeight
+          : root.tab === "timers" ? timersTab.implicitHeight
+          : root.tab === "farming" ? farmingTab.implicitHeight : marketSection.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
@@ -726,6 +751,70 @@ BarWidget {
         }
 
         Column {
+          id: farmingTab
+          width: parent.width
+          visible: root.tab === "farming"
+          spacing: Style.space(6)
+          readonly property double minute: Math.floor(root.now / 60000) * 60000
+          readonly property var picks: root.popupOpen && visible
+            ? Market.rankedCrops(root.marketPrices, root.dailyPrices, root.snapshot?.farmingLevel, minute)
+            : ({ state: "unavailable", crops: [] })
+          readonly property bool loading: marketFetch.running || dailyFetch.running
+          readonly property bool ready: picks.state === "ready"
+
+          DetailText {
+            visible: !farmingTab.ready
+            text: farmingTab.loading ? strings.t("market.loading")
+              : farmingTab.picks.state === "none" ? strings.t("farm.none")
+              : strings.t("market." + farmingTab.picks.state)
+          }
+
+          DetailText {
+            visible: farmingTab.ready && root.snapshot?.farmingLevel !== 99
+            text: root.snapshot?.farmingLevel ? strings.t("farm.level").arg(root.snapshot.farmingLevel)
+              : strings.t("farm.unknown")
+            color: root.kindColors.logout
+          }
+          FarmRow { visible: farmingTab.ready }
+          Repeater {
+            model: farmingTab.picks.crops
+            FarmRow {
+              required property var modelData
+              crop: modelData
+            }
+          }
+
+          Repeater {
+            model: farmingTab.picks.skipped || []
+            DetailText {
+              required property string modelData
+              text: strings.t("farm.skip").arg(strings.t("farm." + modelData))
+              opacity: 0.8
+            }
+          }
+          DetailText {
+            visible: farmingTab.ready
+            topPadding: Style.space(3)
+            text: strings.t("farm.basis")
+            opacity: 0.8
+          }
+          Repeater {
+            model: farmingTab.picks.crops.filter(function(crop) { return crop.setup > 0 })
+            DetailText {
+              required property var modelData
+              topPadding: Style.space(2)
+              text: strings.t("farm.setup").arg(modelData.seed).arg(root.gp(modelData.setup)).arg(modelData.grow)
+              opacity: 0.8
+            }
+          }
+          DetailText {
+            visible: farmingTab.ready
+            text: strings.t("farm.rules")
+            opacity: 0.75
+          }
+        }
+
+        Column {
           id: marketSection
           width: parent.width
           spacing: Style.space(2)
@@ -823,6 +912,43 @@ BarWidget {
           }
         }
       }
+    }
+  }
+
+  component FarmRow: Row {
+    property var crop: null
+    width: parent.width
+    opacity: crop ? 1 : 0.75
+    DetailText {
+      width: parent.width * 0.20
+      text: strings.t(crop ? "farm." + crop.patch : "farm.patch")
+    }
+    DetailText {
+      width: parent.width * 0.28
+      font.bold: !!crop
+      text: !crop ? strings.t("farm.plant") : crop.setup ? strings.t("farm.once").arg(crop.seed)
+        : strings.t("farm.count").arg(crop.seed).arg(crop.count)
+    }
+    DetailText {
+      width: parent.width * 0.10
+      horizontalAlignment: Text.AlignRight
+      text: crop ? strings.t("farm.minutes").arg(crop.minutes) : strings.t("farm.cycle")
+    }
+    DetailText {
+      width: parent.width * 0.14
+      horizontalAlignment: Text.AlignRight
+      text: crop ? root.gp(crop.net) : strings.t("farm.net")
+      color: crop ? root.kindColors.herbs : Commons.Color.popups.text
+    }
+    DetailText {
+      width: parent.width * 0.13
+      horizontalAlignment: Text.AlignRight
+      text: crop ? root.gp(crop.rate) : strings.t("farm.rate")
+    }
+    DetailText {
+      width: parent.width * 0.15
+      horizontalAlignment: Text.AlignRight
+      text: crop ? Status.compact(crop.volume) : strings.t("farm.volume")
     }
   }
 

@@ -527,3 +527,13 @@ test('after activity resumes and stops again, idle counts from the latest stop',
   const delayed = pill({ notices: { idle: now - 2 * second }, live: live({ idleMs: minute, idleSince: now - 4 * second }) });
   assert.deepEqual(delayed.shown, ['idle:0:02']);
 });
+
+test('Farming unlocks use the base level and tolerate missing or invalid skill data', () => {
+  const level = value => status.parseSnapshot(JSON.stringify({
+    schemaVersion: 2, lastUpdated: after(0), skills: { FARMING: { level: value, boostedLevel: 104 } }
+  })).farmingLevel;
+  assert.equal(level(99), 99);
+  assert.equal(level(45), 45);
+  for (const bad of [0, 100, '99', 5.5, null]) assert.equal(level(bad), null);
+  assert.equal(snapshot([]).farmingLevel, null);
+});

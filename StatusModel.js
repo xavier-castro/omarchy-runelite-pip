@@ -168,6 +168,7 @@ function parseSnapshot(text) {
   if (updatedAt === null) return null
 
   var vitals = data.vitals || {}
+  var level = data.skills && data.skills.FARMING && data.skills.FARMING.level
   var farming = data.timers && data.timers.farming
   var herbs = Object.create(null)
   if (Array.isArray(farming)) {
@@ -182,6 +183,7 @@ function parseSnapshot(text) {
     updatedAt: updatedAt,
     hp: readPoints(vitals.currentHitpoints, vitals.maxHitpoints),
     prayer: readPoints(vitals.currentPrayer, vitals.maxPrayer),
+    farmingLevel: isCount(level, 99) && level > 0 ? level : null,
     herbs: herbs,
     nmz: location && typeof location.instanced === "boolean"
       ? location.instanced && location.regionId === NMZ_REGION : null,

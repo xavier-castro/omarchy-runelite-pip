@@ -4,7 +4,7 @@ An Omarchy shell plugin that keeps an eye on your RuneLite client. When RuneLite
 
 Forked from [ricardofelixb/omarchy-game-pip](https://github.com/ricardofelixb/omarchy-game-pip), which does the same for Steam games.
 
-The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. The optional **OSRS Status** pill shows an account status dot and up to two readings at a time. Click it for **Player**, **Timers** and **Saplings**.
+The PiP works without configuration. Its border turns yellow when RuneLite's Idle Notifier reports your character idle. The optional **OSRS Status** pill shows an account status dot and up to two readings at a time. Click it for **Player**, **Timers**, **Farming** and **Saplings**.
 
 ## Install
 
@@ -70,7 +70,7 @@ For Power Surge alerts in your usual client, enable **Nightmare Zone → Power s
 
 Routine reminders stay in the popup during combat and Nightmare Zone. The herb countdown continues after logout.
 
-- **Left-click** opens the relevant tab. **Player** shows current readings. **Timers** shows the herb route, patch states, tracked daily rewards and the 00:00 UTC reset. After reset, the widget assumes tracked rewards are available and flags old data until the next export. Scroll for longer lists. **Saplings** ranks the top three trades.
+- **Left-click** opens the relevant tab. **Player** shows current readings. **Timers** shows the herb route, patch states, tracked daily rewards and the 00:00 UTC reset. After reset, the widget assumes tracked rewards are available and flags old data until the next export. Scroll for longer lists. **Farming** recommends crops by patch. **Saplings** ranks the top three trades.
 - **Middle-click** focuses the last RuneLite client or opens Bolt.
 - **Right-click** rereads the export and refreshes vitals and eligible market prices. It cannot force a RuneLite export.
 
@@ -79,6 +79,18 @@ Routine reminders stay in the popup during combat and Nightmare Zone. The herb c
 [PiP Companion](companion/README.md) adds exact absorption, HP, Prayer, combat detection, confirmed activity, idle after activity, idle time and logout estimates. It detects Power Surge from game messages even when desktop alerts are off. Run `./companion/build.sh dev` from this checkout to start a separate development client. This does not install the companion into Bolt.
 
 The widget reads the selected client's private `$XDG_RUNTIME_DIR/runelite-pip-<pid>.json` file. It ignores malformed updates and falls back to the existing feeds after five seconds without a fresh tick. The companion opens no network port.
+
+### Farming for profit
+
+Open **Farming** to see the highest estimated gp per growing hour in each patch type. **Plant × qty** gives the seeds per patch. **Net gp** is the estimated return on one patch per cycle. **gp/h** assumes you harvest as soon as the crop is ready. Use net gp to decide whether a detour is worth it. Travel and harvest time reduce the hourly rate.
+
+- Allotments, hops (including fibre crops), herbs, limpwurt and giant seaweed need replanting. The estimate subtracts the full seed count, one ultracompost and [GE tax](https://oldschool.runescape.wiki/w/Grand_Exchange#Convenience_fee). It values herbs as grimy. To allow for missed harvests, it discounts proceeds by 10%, or 20% for seaweed. These are planning assumptions.
+- An asterisk marks plants you can leave in place. The widget checks white berries, jangerberries, poison ivy berries, cactus spines, papayas and coconuts. Cycle and income refer to full regrowth. Scroll for the one-time planting cost and first harvest time. Subtract that cost once when starting a new patch.
+- Character Snapshot's base Farming level filters unlocks. Without it the list includes all levels. Estimates use [level 99 yields](https://oldschool.runescape.wiki/w/Farming#Variable_crop_yield), [hops yields](https://oldschool.runescape.wiki/w/Hops_patch), magic secateurs and the Farming cape. Actual yields vary. Lower levels can earn less.
+
+**Vol/day** counts produce traded on both sides of the GE during the last complete UTC day. The widget uses the highest buy and lowest sell across the latest trades, last complete hour and that day. It drops quotes older than an hour and skips losses. The daily [Wiki prices](https://prices.runescape.wiki/) request runs on the Farming tab and caches the day separately, with five minutes for publication. Failed requests retry at most once a minute.
+
+Produce needs at least 5,000 units traded on **each** side yesterday. Seeds, saplings and compost need 1,000 per side. The last full hour must also show 25 units per side, except that a one-time planting input needs only one recent purchase. Those checks screen out thin markets. They cannot guarantee a buyer at the quoted price.
 
 ### Seed to sapling estimates
 

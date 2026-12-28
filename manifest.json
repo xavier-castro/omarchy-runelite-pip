@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "author": "Xavier Castro",
   "license": "MIT",
-  "description": "RuneLite picture-in-picture with an optional OSRS status pill for Nightmare Zone, combat, idle logout, herbs, tracked dailies and sapling trades.",
+  "description": "RuneLite picture-in-picture with an optional OSRS status pill for Nightmare Zone, combat, idle logout, herbs, tracked dailies, farming picks and sapling trades.",
   "kinds": [
     "service",
     "bar-widget"

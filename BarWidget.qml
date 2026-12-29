@@ -738,7 +738,7 @@ BarWidget {
               model: root.popupOpen && mouseTab.visible && mouseTab.editable ? Mouse.KEYS : []
               Button {
                 required property string modelData
-                readonly property int columns: modelData.length > 3 ? 3 : 12
+                readonly property int columns: modelData.length > 3 ? 4 : 12
                 width: Math.floor((keyPicker.width + keyPicker.spacing) / columns) - keyPicker.spacing
                 horizontalPadding: Style.space(2)
                 verticalPadding: Style.space(2)

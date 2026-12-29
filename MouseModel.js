@@ -1,7 +1,7 @@
 .pragma library
 
 var KEYS = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"]
-  .concat("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""), ["Shift", "Space", "Escape"])
+  .concat("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""), ["Shift", "Ctrl", "Space", "Escape"])
 
 function defaults() {
   return {

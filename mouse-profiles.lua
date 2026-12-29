@@ -1,4 +1,4 @@
-local keys = { Shift = "Shift_L", Space = "space", Escape = "Escape" }
+local keys = { Shift = "Shift_L", Ctrl = "Control_L", Space = "space", Escape = "Escape" }
 for letter in ("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"):gmatch(".") do
   keys[letter] = letter:lower()
 end

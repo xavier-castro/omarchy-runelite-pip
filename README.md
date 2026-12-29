@@ -89,7 +89,7 @@ Open **Mouse** in the popup to switch profiles. To change a binding, select **Mo
 | Banking | Escape | Shift |
 | Off | Normal | Normal |
 
-Each press sends one key tap to the focused RuneLite game window. Shift is a tap too. Off, other windows, and missing or invalid profile data leave both buttons unchanged. The service saves the selection and edits for all bars in `$XDG_STATE_HOME/omarchy-runelite-pip/mouse-profiles`. The state directory defaults to `~/.local/state`.
+Each press sends one key tap to the focused RuneLite game window. Shift and Ctrl are taps too. Off, other windows, and missing or invalid profile data leave both buttons unchanged. The service saves the selection and edits for all bars in `$XDG_STATE_HOME/omarchy-runelite-pip/mouse-profiles`. The state directory defaults to `~/.local/state`.
 
 #### Connect Hyprland once
 

@@ -13,7 +13,7 @@ vm.runInContext(source.replace(/^\.pragma library\s*$/m, ''), mouse);
 test('each profile has a translated name and every picker key is unique', () => {
   const labels = require('../i18n/en.json');
   for (const profile of mouse.defaults().profiles) assert.ok(labels[`mouse.${profile.name}`]);
-  assert.equal(mouse.KEYS.length, 51);
+  assert.equal(mouse.KEYS.length, 52);
   assert.equal(new Set(mouse.KEYS).size, mouse.KEYS.length);
 });
 
@@ -41,6 +41,7 @@ test('button edits stay with their profile across switches, Off and restarts', (
   assert.equal(saved.profiles[0].mouse5, '7');
   assert.equal(saved.profiles[2].mouse4, 'F12');
   assert.equal(saved.profiles[2].mouse5, 'Space');
+  assert.equal(mouse.parse(mouse.serialize(mouse.assign(start, 'mouse5', 'Ctrl'))).profiles[0].mouse5, 'Ctrl');
   assert.equal(start.profiles[0].mouse5, 'F5');
   assert.equal(mouse.assign(state, 'mouse3', 'A'), state);
   assert.equal(mouse.assign(state, 'mouse4', 'Ctrl+F1'), state);
@@ -136,7 +137,7 @@ test('Hyprland binds only the given mice and checks focus and the current profil
         press(275)
         press(276)
       end
-      local symbols = { Space = "space", Shift = "Shift_L" }
+      local symbols = { Space = "space", Shift = "Shift_L", Ctrl = "Control_L" }
       for i = 5 + ${malformed.length}, #arg do
         save(arg[i])
         local name = arg[i]:match("^v1 0 (%w+) ")

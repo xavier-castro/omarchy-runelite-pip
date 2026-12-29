@@ -94,6 +94,25 @@ var CROPS = [
   { patch: "fruit", seed: "Palm sapling", seedId: 5502, produce: 5974, level: 68, count: 1, grow: 960, harvest: 6, refill: 240 }
 ]
 
+// The fixed route in Farming → Route, by seed: patches replanted each run, and
+// established bushes and cacti that regrow between runs.
+var ROUTE = [
+  { key: "ranarr", seedId: 5295, patches: 9 },
+  { key: "jute", seedId: 5306, patches: 4 },
+  { key: "whiteberry", seedId: 5105, patches: 3 },
+  { key: "cactus", seedId: 5280, patches: 2 }
+]
+// A bottomless bucket gets two charges per ultracompost.
+var COMPOST_CHARGES = 2
+// Per run: stony and icy basalt, Catherby and Civitas tablets, a teleport card
+// for the Chronicle, two redirected house tablets and an eighth of a ring of dueling(8).
+var TRAVEL = [[22601, 1], [22599, 1], [24961, 1], [28824, 1], [13658, 1], [8013, 2], [2552, 1 / 8]]
+// An NMZ herb box rolls the herb table seven times. Each pair is a grimy herb and its weight out of 128.
+var HERB_BOX = { rolls: 7, herbs: [[199, 32], [201, 24], [203, 18], [205, 14], [207, 11], [209, 8], [211, 6],
+  [213, 5], [215, 4], [2485, 3], [217, 3]] }
+var BATTLESTAFF = 1391
+var BATTLESTAFF_COST = 7000
+
 function curlCommand() {
   return ["curl", "--silent", "--show-error", "--fail", "--connect-timeout", "5", "--max-time", "15",
     "--user-agent", USER_AGENT]
@@ -170,6 +189,8 @@ function parsePrices(output) {
     buy(crop.seedId)
     sell(crop.produce)
   })
+  TRAVEL.forEach(function (item) { buy(item[0]) })
+  sell(BATTLESTAFF)
   return { hourStart: hourly.timestamp * 1000, buys: buys, sells: sells }
 }
 
@@ -259,6 +280,8 @@ function parseDaily(text) {
     add(crop.seedId)
     add(crop.produce)
   })
+  TRAVEL.forEach(function (item) { add(item[0]) })
+  add(BATTLESTAFF)
   if (!quotes[ULTRACOMPOST] || !isPrice(quotes[ULTRACOMPOST].avgHighPrice)) return null
   return { start: day.timestamp, quotes: quotes }
 }
@@ -314,6 +337,99 @@ function rankedCrops(prices, daily, level, now) {
   if (!crops.length) return empty("none")
   var skipped = ["allotment", "hops"].filter(function (patch) { return !best[patch] })
   return { state: "ready", crops: crops, skipped: skipped }
+}
+
+// A forecast of one day's routine, not gp earned: plan.runs of ROUTE, the
+// tracked daily rewards and the first plan.batches ranked sapling trades.
+// Prices follow rankedCrops: the highest buy and the lowest sell across the
+// latest trade, the last hour and yesterday, less GE tax on each sale. Travel,
+// herb boxes and battlestaves may price from yesterday alone. A value is null
+// when its prices are missing or old, and net then sums only the priced parts.
+//   plan: { runs, batches, dailies: [{ key: "herbBoxes" | "battlestaves", count }] }, count null when unknown
+//   { state: "ready" | "partial", net, priced, parts,
+//     route: { runs, net, lines: [{ key, quantity, value }] }, with net per run
+//     dailies: { net, lines: [{ key, count, value }] },
+//     saplings: { batches, state, net, lines: [{ seed, sapling, value }] } }
+//   { state: "stale" | "unavailable", net: null, ... } with every list empty
+function dailyProfit(prices, daily, trades, plan, now) {
+  var runs = plan.runs
+  var batches = plan.batches
+  function result(state, routeLines, dailies, saplings, priced, parts) {
+    var route = { runs: runs, net: sum(routeLines), lines: routeLines }
+    var rewards = { net: sum(dailies), lines: dailies }
+    var batch = { batches: batches, state: trades.state, net: sum(saplings), lines: saplings }
+    return {
+      state: state, net: state === "ready" || state === "partial" ? route.net * runs + rewards.net + batch.net : null,
+      priced: priced || 0, parts: parts || 0, route: route, dailies: rewards, saplings: batch
+    }
+  }
+  function sum(lines) {
+    return lines.reduce(function (total, line) { return total + (line.value || 0) }, 0)
+  }
+  if (!prices || !daily) return result("unavailable", [], [], [])
+  if (!isFresh(prices.hourStart, now, MAX_HOUR_AGE) || daily.start !== dailyStart(now)) return result("stale", [], [], [])
+
+  // Yesterday's average, tightened by a fresh trade. A strict price also needs that trade.
+  function price(id, buying, strict) {
+    var day = daily.quotes[id]
+    var average = day && (buying ? day.avgHighPrice : day.avgLowPrice)
+    if (!isPrice(average)) return null
+    var live = (buying ? prices.buys : prices.sells)[id]
+    if (!live || !isFresh(live.tradedAt, now, CROP_TRADE_AGE)) return strict ? null : average
+    return buying ? Math.max(live.price, live.average, average) : Math.min(live.price, live.average, average)
+  }
+  function proceeds(id, strict) {
+    var sale = price(id, false, strict)
+    return sale === null ? null : sale - tax(sale)
+  }
+
+  var replanted = 0
+  var routeLines = ROUTE.map(function (stop) {
+    var crop = CROPS.find(function (entry) { return entry.seedId === stop.seedId })
+    var sale = proceeds(crop.produce, true)
+    var seed = crop.refill ? 0 : price(crop.seedId, true, true)
+    if (!crop.refill) replanted += stop.patches
+    var each = sale === null || seed === null ? null
+      : crop.refill ? sale * crop.harvest
+      : Math.floor(sale * crop.harvest * (100 - (crop.loss || 10)) / 100) - seed * crop.count
+    return { key: stop.key, quantity: stop.patches, value: each === null ? null : each * stop.patches }
+  })
+  var compost = price(ULTRACOMPOST, true, true)
+  routeLines.push({ key: "compost", quantity: replanted / COMPOST_CHARGES,
+    value: compost === null ? null : -Math.round(compost * replanted / COMPOST_CHARGES) })
+  var travel = TRAVEL.reduce(function (total, item) {
+    var each = price(item[0], true, false)
+    return total === null || each === null ? null : total + each * item[1]
+  }, 0)
+  routeLines.push({ key: "travel", quantity: null, value: travel === null ? null : -Math.round(travel) })
+
+  var rewards = {
+    herbBoxes: function () {
+      var value = HERB_BOX.herbs.reduce(function (total, herb) {
+        var sale = proceeds(herb[0], false)
+        return total === null || sale === null ? null : total + sale * herb[1]
+      }, 0)
+      return value === null ? null : value * HERB_BOX.rolls / 128
+    },
+    battlestaves: function () {
+      var sale = proceeds(BATTLESTAFF, false)
+      return sale === null ? null : sale - BATTLESTAFF_COST
+    }
+  }
+  var dailies = plan.dailies.map(function (reward) {
+    var each = reward.count === null ? null : rewards[reward.key]()
+    return { key: reward.key, count: reward.count, value: each === null ? null : Math.round(each * reward.count) }
+  })
+
+  var tradesPriced = trades.state === "trade" || trades.state === "none"
+  var saplings = tradesPriced ? trades.trades.slice(0, batches).map(function (trade) {
+    return { seed: trade.seed, sapling: trade.sapling, value: trade.total }
+  }) : []
+
+  var counted = (runs ? routeLines : []).concat(dailies)
+  var parts = counted.length + (batches ? 1 : 0)
+  var priced = counted.filter(function (line) { return line.value !== null }).length + (batches && tradesPriced ? 1 : 0)
+  return result(priced === parts ? "ready" : "partial", routeLines, dailies, saplings, priced, parts)
 }
 
 // A translated "Buy %1 %2 @ %3 gp\nSell %1 %4 @ %5 gp" for each trade, a blank

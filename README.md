@@ -72,7 +72,7 @@ For Power Surge alerts in your usual client, enable **Nightmare Zone → Power s
 
 Routine reminders stay in the popup during combat and Nightmare Zone. The herb countdown continues after logout.
 
-- **Left-click** opens the relevant tab. **Player** shows current readings. **Timers** shows the herb route, patch states, tracked daily rewards and the 00:00 UTC reset. After reset, the widget assumes tracked rewards are available and flags old data until the next export. Scroll for longer lists. **Farming** recommends crops by patch. **Saplings** ranks the top three trades.
+- **Left-click** opens the relevant tab. **Player** shows current readings. **Timers** shows the herb route, patch states, tracked daily rewards and the 00:00 UTC reset. After reset, the widget assumes tracked rewards are available and flags old data until the next export. Scroll for longer lists. **Farming** recommends crops by patch and forecasts daily profit. **Saplings** ranks the top three trades.
 - **Middle-click** focuses the last RuneLite client or opens Bolt.
 - **Right-click** rereads the export and refreshes vitals and eligible market prices. It cannot force a RuneLite export.
 - **Scroll** down for the next mouse profile or up for the previous one. The pill briefly shows the new name.
@@ -124,6 +124,16 @@ Both guides use a fixed ranarr and jute route. They work offline and stay the sa
 **Vol/day** counts produce traded on both sides of the GE during the last complete UTC day. The widget uses the highest buy and lowest sell across the latest trades, last complete hour and that day. It drops quotes older than an hour and skips losses. The daily [Wiki prices](https://prices.runescape.wiki/) request runs on the Farming tab and caches the day separately, with five minutes for publication. Failed requests retry at most once a minute.
 
 Produce needs at least 5,000 units traded on **each** side yesterday. Seeds, saplings and compost need 1,000 per side. The last full hour must also show 25 units per side, except that a one-time planting input needs only one recent purchase. Those checks screen out thin markets. They cannot guarantee a buyer at the quoted price.
+
+### Daily profit forecast
+
+**Farming → Profit** estimates gp per day from the fixed route, tracked daily rewards and sapling trades. The forecast starts at 3 runs and 3 sapling batches per day. Choose 0 to 6 runs and 0 to 3 batches. Both choices reset when the shell restarts.
+
+- Each run sells 9 ranarr and 4 jute harvests with the 10% replant loss from **Crops**, less their seeds, 6.5 ultracompost for 13 bottomless bucket charges and one set of teleports. The teleports are stony and icy basalt, Catherby and Civitas illa Fortis tablets, a teleport card for the Chronicle, two house tablets for Hosidius and Yanille, and an eighth of a ring of dueling(8). The 3 whiteberry bushes and 2 cacti count as established, with no seed, compost or planting cost.
+- Herb boxes and battlestaves count once a day when tracked and unlocked, whether or not you claimed them today. Each of 15 herb boxes rolls the herb table 7 times, valued as grimy herbs after tax. Battlestaves sell after tax, less Zaff's 7,000 gp each. Your highest Varrock diary tier in the export sets 15, 30, 60 or 120 a day.
+- Saplings add the first ranked trades from **Saplings**, 200 per batch after pots and tax.
+- Prices use the same highest buy and lowest sell as **Crops**. Teleports, boxed herbs and battlestaves can fall back to yesterday's average when the last hour has no fresh trade. A part without a price shows **No price**, and the header marks the total as a partial estimate.
+- First plantings, bossing and other income are not included.
 
 ### Seed to sapling estimates
 

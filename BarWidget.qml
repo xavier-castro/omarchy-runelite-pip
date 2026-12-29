@@ -88,6 +88,9 @@ BarWidget {
   readonly property var context: pillState.details
   readonly property string activityLabel: context.activity ? strings.t("activity." + context.activity) : ""
   property string tab: "player"
+  // Profit forecast choices last for the session.
+  property int profitRuns: 3
+  property int profitBatches: 3
   readonly property real alertBorder: Math.max(1.5, Style.spaceReal(1.5))
   readonly property var toneStyles: ({
     danger: { fill: Util.alpha(Commons.Color.urgent, 0.34), border: Util.alpha(Commons.Color.urgent, 1),
@@ -249,6 +252,10 @@ BarWidget {
   function duration(ms) {
     var total = Math.ceil(ms / 60000)
     return strings.t("status.duration").arg(I18n.formatNumber(Math.floor(total / 60))).arg(I18n.formatNumber(total % 60))
+  }
+
+  function priceText(value) {
+    return value === null ? strings.t("profit.unpriced") : gp(value)
   }
 
   function patchStatus(patch) {
@@ -583,7 +590,8 @@ BarWidget {
     owner: root
     open: root.popupOpen
     contentWidth: popup.fittedContentWidth(Math.max(Style.space(402) + marketSection.copyWidth,
-      tabs.implicitWidth + 2 * popup.padding + Style.space(8)))
+      tabs.implicitWidth + 2 * popup.padding + Style.space(8),
+      farmViews.implicitWidth + farmTools.gap + marketSection.copyWidth + 2 * popup.padding))
     contentHeight: popup.fittedContentHeight(tabs.implicitHeight + body.spacing + Style.space(204)
       + marketSection.headerGrowth)
 
@@ -611,16 +619,22 @@ BarWidget {
         id: farmTools
         width: parent.width
         visible: root.tab === "farming"
-        implicitHeight: Math.max(farmViews.implicitHeight, copyGuide.implicitHeight)
+        readonly property real gap: Style.space(8)
+        // A popup narrowed to fit the screen moves the copy button below the views.
+        readonly property bool stacked: copyGuide.visible && farmViews.implicitWidth + gap + copyGuide.width > width
+        implicitHeight: stacked ? farmViews.implicitHeight + gap + copyGuide.implicitHeight
+          : Math.max(farmViews.implicitHeight, copyGuide.implicitHeight)
 
         ButtonGroup {
           id: farmViews
-          anchors.verticalCenter: parent.verticalCenter
+          readonly property bool guide: value === "route" || value === "inventory"
+          y: farmTools.stacked ? 0 : (farmTools.height - height) / 2
           focusable: false
           options: [
             { value: "crops", label: strings.t("farm.crops") },
             { value: "route", label: strings.t("farm.route") },
-            { value: "inventory", label: strings.t("farm.inventory") }
+            { value: "inventory", label: strings.t("farm.inventory") },
+            { value: "profit", label: strings.t("farm.profit") }
           ]
           value: "crops"
           onChanged: function(value) { farmViews.value = value }
@@ -633,8 +647,8 @@ BarWidget {
         NotesButton {
           id: copyGuide
           anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          visible: farmViews.value !== "crops"
+          y: farmTools.stacked ? farmViews.implicitHeight + farmTools.gap : (farmTools.height - height) / 2
+          visible: farmViews.guide
           width: marketSection.copyWidth
           text: root.copyLabel(guide.note, strings.t("market.copy"))
           onClicked: root.copyNote(guide.note)
@@ -652,7 +666,8 @@ BarWidget {
           : root.tab === "mouse" ? mouseTab.implicitHeight
           : root.tab === "timers" ? timersTab.implicitHeight
           : root.tab === "saplings" ? marketSection.implicitHeight
-          : farmViews.value === "crops" ? farmingTab.implicitHeight : guide.implicitHeight
+          : farmViews.value === "crops" ? farmingTab.implicitHeight
+          : farmViews.value === "profit" ? profitTab.implicitHeight : guide.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
@@ -893,7 +908,7 @@ BarWidget {
           id: guide
           width: parent.width
           spacing: Style.space(route ? 4 : 6)
-          visible: root.tab === "farming" && farmViews.value !== "crops"
+          visible: root.tab === "farming" && farmViews.guide
           readonly property bool route: farmViews.value === "route"
           readonly property var keys: route
             ? ["troll", "weiss", "hosidius", "catherby", "falador", "ardougne", "morytania", "fortis",
@@ -992,6 +1007,130 @@ BarWidget {
           DetailText {
             visible: farmingTab.ready
             text: strings.t("farm.rules")
+            opacity: 0.75
+          }
+        }
+
+        Column {
+          id: profitTab
+          width: parent.width
+          visible: root.tab === "farming" && farmViews.value === "profit"
+          spacing: Style.space(2)
+          readonly property double minute: Math.floor(root.now / 60000) * 60000
+          readonly property var forecast: root.popupOpen && visible
+            ? Market.dailyProfit(root.marketPrices, root.dailyPrices, root.marketTrades, {
+                runs: root.profitRuns, batches: root.profitBatches,
+                dailies: Status.profitDailies(root.snapshot, root.trackedDailies)
+              }, minute)
+            : null
+          readonly property bool priced: forecast?.net != null
+          readonly property bool partial: forecast?.state === "partial"
+          readonly property var saplings: forecast?.saplings ?? null
+          readonly property int batchCount: saplings?.lines.length ?? 0
+          readonly property bool saplingsPriced: saplings?.state === "trade" || saplings?.state === "none"
+
+          DetailRow {
+            kind: "market"
+            label: strings.t("profit.estimate")
+            value: profitTab.priced ? strings.t("profit.perDay").arg(root.gp(profitTab.forecast.net)) : strings.t("status.unavailable")
+            valueColor: profitTab.priced && !profitTab.partial ? root.kindColors.herbs : Commons.Color.popups.text
+            strong: true
+          }
+
+          DetailText {
+            text: !profitTab.priced ? (marketFetch.running || dailyFetch.running ? strings.t("market.loading")
+                : strings.t("market." + (profitTab.forecast?.state ?? "unavailable")))
+              : profitTab.partial ? strings.t("profit.partial")
+                .arg(I18n.formatNumber(profitTab.forecast.priced)).arg(I18n.formatNumber(profitTab.forecast.parts))
+              : profitTab.batchCount < root.profitBatches ? strings.t("profit.fewer")
+                .arg(I18n.formatNumber(profitTab.batchCount)).arg(I18n.formatNumber(root.profitBatches))
+              : strings.t("profit.ready")
+            color: profitTab.partial ? root.kindColors.logout : Commons.Color.popups.text
+            opacity: profitTab.partial ? 1 : 0.7
+          }
+
+          CountPicker {
+            topPadding: Style.space(4)
+            label: strings.t("profit.runs")
+            maximum: 6
+            value: root.profitRuns
+            onPicked: count => root.profitRuns = count
+          }
+
+          CountPicker {
+            label: strings.t("profit.batches")
+            maximum: Market.TOP_TRADES
+            value: root.profitBatches
+            onPicked: count => root.profitBatches = count
+          }
+
+          DetailRow {
+            visible: profitTab.priced
+            kind: "herbs"
+            label: strings.tn("profit.route", root.profitRuns).arg(I18n.formatNumber(root.profitRuns))
+            value: profitTab.priced ? root.gp(profitTab.forecast.route.net * profitTab.forecast.route.runs) : ""
+          }
+          ValueRow {
+            visible: profitTab.priced && root.profitRuns > 1
+            label: strings.t("profit.perRun")
+            value: profitTab.priced ? root.gp(profitTab.forecast.route.net) : ""
+            strong: true
+          }
+          Repeater {
+            model: profitTab.priced && root.profitRuns > 0 ? profitTab.forecast.route.lines : []
+            ValueRow {
+              required property var modelData
+              label: modelData.quantity === null ? strings.t("profit." + modelData.key)
+                : strings.t("profit." + modelData.key).arg(I18n.formatNumber(modelData.quantity))
+              value: root.priceText(modelData.value)
+            }
+          }
+
+          DetailRow {
+            visible: profitTab.priced
+            kind: "dailies"
+            label: strings.t("profit.dailies")
+            value: profitTab.priced ? root.gp(profitTab.forecast.dailies.net) : ""
+          }
+          Repeater {
+            model: profitTab.priced ? profitTab.forecast.dailies.lines : []
+            ValueRow {
+              required property var modelData
+              label: modelData.count === null ? strings.t("profit.countUnknown").arg(strings.t("daily." + modelData.key))
+                : strings.t("profit.count").arg(strings.t("daily." + modelData.key)).arg(I18n.formatNumber(modelData.count))
+              value: root.priceText(modelData.value)
+            }
+          }
+          ValueRow {
+            visible: profitTab.priced && !profitTab.forecast.dailies.lines.length
+            label: strings.t("profit.noDailies")
+          }
+
+          DetailRow {
+            visible: profitTab.priced
+            kind: "market"
+            readonly property int batches: profitTab.saplingsPriced ? profitTab.batchCount : root.profitBatches
+            label: strings.tn("profit.saplings", batches).arg(I18n.formatNumber(batches))
+            value: !profitTab.priced ? "" : profitTab.saplingsPriced || !root.profitBatches
+              ? root.gp(profitTab.saplings?.net ?? 0) : root.priceText(null)
+          }
+          Repeater {
+            model: profitTab.saplings?.lines ?? []
+            ValueRow {
+              required property var modelData
+              label: strings.t("profit.batch").arg(modelData.seed).arg(modelData.sapling)
+              value: root.gp(modelData.value)
+            }
+          }
+          ValueRow {
+            visible: profitTab.priced && root.profitBatches > 0 && !profitTab.saplingsPriced
+            label: visible ? strings.t("market." + (profitTab.saplings?.state ?? "unavailable")) : ""
+          }
+
+          DetailText {
+            visible: profitTab.priced
+            topPadding: Style.space(4)
+            text: strings.t("profit.basis")
             opacity: 0.75
           }
         }
@@ -1139,6 +1278,7 @@ BarWidget {
     property string label: ""
     property string value: ""
     property color valueColor: Commons.Color.popups.text
+    property bool strong: false
     width: parent.width
     implicitHeight: Math.max(rowLabel.implicitHeight, Style.space(26))
 
@@ -1175,7 +1315,65 @@ BarWidget {
       color: parent.valueColor
       font.family: Style.font.family
       font.pixelSize: Style.font.body
+      font.bold: parent.strong
       font.features: { "tnum": 1 }
+    }
+  }
+
+  // An indented breakdown line under a DetailRow.
+  component ValueRow: Item {
+    property string label: ""
+    property string value: ""
+    property bool strong: false
+    width: parent.width
+    implicitHeight: Math.max(lineLabel.implicitHeight, lineValue.implicitHeight)
+
+    DetailText {
+      id: lineLabel
+      width: parent.width - lineValue.implicitWidth - Style.space(8)
+      leftPadding: Style.space(24)
+      text: parent.label
+      font.bold: parent.strong
+      opacity: 0.8
+    }
+
+    Text {
+      id: lineValue
+      anchors.right: parent.right
+      textFormat: Text.PlainText
+      text: parent.value
+      color: Commons.Color.popups.text
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+      font.bold: parent.strong
+      font.features: { "tnum": 1 }
+    }
+  }
+
+  component CountPicker: Item {
+    property string label: ""
+    property int maximum: 0
+    property int value: 0
+    property real topPadding: 0
+    signal picked(int count)
+    width: parent.width
+    implicitHeight: topPadding + Math.max(pickerLabel.implicitHeight, pickerButtons.implicitHeight)
+
+    DetailText {
+      id: pickerLabel
+      y: parent.topPadding + (parent.height - parent.topPadding - height) / 2
+      width: parent.width - pickerButtons.width - Style.space(8)
+      text: parent.label
+    }
+
+    ButtonGroup {
+      id: pickerButtons
+      anchors.right: parent.right
+      y: parent.topPadding + (parent.height - parent.topPadding - height) / 2
+      focusable: false
+      options: Array.from({ length: parent.maximum + 1 }, (_, count) => ({ value: String(count), label: I18n.formatNumber(count) }))
+      value: String(parent.value)
+      onChanged: value => parent.picked(Number(value))
     }
   }
 

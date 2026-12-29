@@ -18,6 +18,10 @@ var NMZ_REGION = 9033
 var ABSORPTION = /^Absorption \(([1-4])\)$/
 var DAILIES = ["herbBoxes", "battlestaves", "pureEssence", "randomRunes", "sand", "bowstrings",
   "ogreArrows", "bonemeal", "dynamite"]
+// Nightmare Zone sells 15 herb boxes a day. Zaff's daily battlestaves follow
+// the highest Varrock diary tier completed.
+var HERB_BOXES = 15
+var BATTLESTAVES = [["elite", 120], ["hard", 60], ["medium", 30], ["easy", 15]]
 
 function timerHighlighted(route) {
   return route.rows.length > 0 && !route.needsCheck && route.eta < 5 * 60000
@@ -164,6 +168,13 @@ function readDailies(dailies) {
   return list
 }
 
+function readBattlestaves(diaries) {
+  var varrock = diaries && diaries.VARROCK
+  if (!varrock || BATTLESTAVES.some(function (tier) { return typeof varrock[tier[0]] !== "boolean" })) return null
+  var tier = BATTLESTAVES.find(function (tier) { return varrock[tier[0]] })
+  return tier ? tier[1] : 0
+}
+
 function parseSnapshot(text) {
   var data = readObject(text, 4 * 1024 * 1024)
   if (!data || data.schemaVersion !== 2) return null
@@ -191,7 +202,8 @@ function parseSnapshot(text) {
     nmz: location && typeof location.instanced === "boolean"
       ? location.instanced && location.regionId === NMZ_REGION : null,
     doses: readDoses(data.inventory),
-    dailies: readDailies(data.dailies)
+    dailies: readDailies(data.dailies),
+    battlestaves: readBattlestaves(data.achievementDiaries)
   }
 }
 
@@ -241,6 +253,20 @@ function dailyStatus(snapshot, tracked, now) {
     else if (!daily.claimed && daily.left !== 0) list.push({ key: daily.key, left: daily.left })
   })
   return { list: list, stale: stale, resetIn: lastReset + DAY - now }
+}
+
+// Tracked herb boxes and battlestaves for the profit forecast, skipping known
+// locked ones, whether or not they were claimed today. A count is null when
+// the export cannot tell.
+function profitDailies(snapshot, tracked) {
+  var list = []
+  tracked.forEach(function (key) {
+    if (key !== "herbBoxes" && key !== "battlestaves") return
+    var daily = snapshot && snapshot.dailies && snapshot.dailies.find(function (entry) { return entry.key === key })
+    if (daily && !daily.unlocked) return
+    list.push({ key: key, count: !daily ? null : key === "herbBoxes" ? HERB_BOXES : snapshot.battlestaves })
+  })
+  return list
 }
 
 function clock(seconds) {

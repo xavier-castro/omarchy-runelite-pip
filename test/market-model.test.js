@@ -351,3 +351,108 @@ test('plant-once inputs can trade slowly but the harvested berries still need bu
   data.daily.data[6018].lowPriceVolume = 4999;
   assert.equal(picks(data).state, 'none');
 });
+
+// Garden quotes buy at price + 3 and sell at price. Every herb but ranarr sells for 1,000.
+const herbs = Object.fromEntries([199, 201, 203, 205, 209, 211, 213, 215, 2485, 217, 219].map((id) => [id, 1000]));
+function routine() {
+  return garden({
+    ...herbs, 5295: 20000, 207: 5000, 5306: 5, 5931: 1000, 239: 700, 6016: 1600,
+    22601: 1600, 22599: 1300, 24961: 1300, 28824: 900, 13658: 200, 8013: 600, 2552: 800, 1391: 7800,
+  });
+}
+const tracked = [{ key: 'herbBoxes', count: 15 }, { key: 'battlestaves', count: 30 }];
+function forecast({ latest, hourly, daily }, plan = {}, at = now) {
+  const prices = market.parsePrices(output(latest, hourly));
+  return plain(market.dailyProfit(prices, daily && market.parseDaily(JSON.stringify(daily)),
+    market.rankedTrades(prices, at), { runs: 3, batches: 3, dailies: tracked, ...plan }, at));
+}
+const values = (lines) => Object.fromEntries(lines.map((line) => [line.key ?? line.sapling, line.value]));
+
+// Ranarr: 9 patches × (4,900 × 9 × 90% − 20,003). Jute: 4 × (980 × 27 × 90% − 3 × 8).
+// Bushes and cacti regrow in full with no seed. 13 compost charges take 6.5 ultracompost at 503.
+// Teleports: 1,603 + 1,303 + 1,303 + 903 + 203 + 2 × 603 + 803 / 8.
+const run = { ranarr: 9 * (39_690 - 20_003), jute: 4 * (23_814 - 24), whiteberry: 3 * 686 * 15,
+  cactus: 2 * 1568 * 10, compost: -3270, travel: -6621 };
+const perRun = Object.values(run).reduce((a, b) => a + b);
+// Herb boxes: 15 × 7 rolls, ranarr 11 in 128 at 4,900 and the rest at 980.
+// Battlestaves: 30 × (7,800 − 156 tax − 7,000).
+const herbBox = (117 * 980 + 11 * 4900) / 128;
+const rewards = { herbBoxes: Math.round(15 * 7 * herbBox), battlestaves: 30 * 644 };
+const daily = rewards.herbBoxes + rewards.battlestaves;
+const batches = { 'Yew sapling': 1065 * 200, 'Maple sapling': 1051 * 200, 'Papaya sapling': 1010 * 200 };
+
+test('the daily forecast adds three fixed route runs, tracked dailies and three sapling batches', () => {
+  const result = forecast(routine());
+  assert.equal(result.state, 'ready');
+  assert.deepEqual([result.priced, result.parts], [9, 9]);
+  assert.deepEqual(values(result.route.lines), run);
+  assert.equal(result.route.net, perRun);
+  assert.deepEqual(result.route.lines.map((line) => line.quantity), [9, 4, 3, 2, 6.5, null]);
+  assert.deepEqual(values(result.dailies.lines), rewards);
+  assert.deepEqual(values(result.saplings.lines), batches);
+  assert.deepEqual([result.dailies.net, result.saplings.net], [daily, 625_200]);
+  assert.equal(result.net, 3 * perRun + daily + 625_200);
+});
+
+test('runs per day and sapling batches scale only their own parts', () => {
+  const result = forecast(routine(), { runs: 0, batches: 1 });
+  assert.equal(result.net, daily + 213_000);
+  assert.deepEqual([result.priced, result.parts], [3, 3]);
+  assert.equal(result.route.net, perRun);
+  assert.equal(forecast(routine(), { runs: 6, batches: 0, dailies: [] }).net, 6 * perRun);
+});
+
+test('herb boxes weigh the seven herb rolls and never count torstol', () => {
+  const data = routine();
+  data.hourly.data[219].avgLowPrice = data.daily.data[219].avgLowPrice = data.latest.data[219].low = 90_000;
+  assert.equal(values(forecast(data).dailies.lines).herbBoxes, rewards.herbBoxes);
+  // Lantadyme rolls 3 in 128: 126 more after tax on each.
+  for (const bucket of ['hourly', 'daily']) data[bucket].data[2485].avgLowPrice = 1128;
+  data.latest.data[2485].low = 1128;
+  assert.equal(values(forecast(data).dailies.lines).herbBoxes, Math.round(15 * 7 * (herbBox + 3 * 126 / 128)));
+});
+
+test('teleports and daily rewards may price from yesterday but crops need fresh trades', () => {
+  const data = routine();
+  for (const id of [22601, 1391, 2485]) delete data.latest.data[id];
+  const relaxed = forecast(data);
+  assert.equal(relaxed.state, 'ready');
+  assert.equal(values(relaxed.route.lines).travel, run.travel);
+  assert.deepEqual(values(relaxed.dailies.lines), rewards);
+  data.latest.data[5295].highTime -= 3601;
+  const partial = forecast(data);
+  assert.equal(partial.state, 'partial');
+  assert.deepEqual([partial.priced, partial.parts], [8, 9]);
+  assert.equal(values(partial.route.lines).ranarr, null);
+  assert.equal(partial.net, 3 * (perRun - run.ranarr) + daily + 625_200);
+});
+
+test('a reward with an unknown count or missing average stays unpriced', () => {
+  const unknown = forecast(routine(), { dailies: [{ key: 'battlestaves', count: null }] });
+  assert.equal(unknown.state, 'partial');
+  assert.deepEqual(unknown.dailies, { net: 0, lines: [{ key: 'battlestaves', count: null, value: null }] });
+  const data = routine();
+  data.daily.data[1391].avgLowPrice = null;
+  assert.equal(values(forecast(data).dailies.lines).battlestaves, null);
+});
+
+test('stale sapling prices leave the batches unpriced, while no profitable trade adds nothing', () => {
+  const data = routine();
+  for (const id of [5372, 5373, 5501, 5371, 22859, 22856]) data.latest.data[id].low = 10;
+  const none = forecast(data);
+  assert.equal(none.state, 'ready');
+  assert.deepEqual(none.saplings.lines, []);
+  const stale = forecast(routine(), {}, now + 31 * minute);
+  assert.equal(stale.saplings.state, 'stale');
+  assert.equal(stale.state, 'partial');
+  assert.deepEqual([stale.priced, stale.parts], [8, 9]);
+});
+
+test('no forecast appears from missing, outdated or stale prices', () => {
+  assert.deepEqual([forecast({ ...routine(), daily: null }).state, forecast({ ...routine(), daily: null }).net], ['unavailable', null]);
+  const outdated = routine();
+  outdated.daily.timestamp -= 86400;
+  assert.equal(forecast(outdated).state, 'stale');
+  assert.equal(forecast(outdated).net, null);
+  assert.equal(forecast(routine(), {}, now + 150 * minute).state, 'stale');
+});

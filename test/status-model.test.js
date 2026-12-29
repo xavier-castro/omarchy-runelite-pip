@@ -570,3 +570,31 @@ test('Farming unlocks use the base level and tolerate missing or invalid skill d
   for (const bad of [0, 100, '99', 5.5, null]) assert.equal(level(bad), null);
   assert.equal(snapshot([]).farmingLevel, null);
 });
+
+const varrock = (tiers) => export2({ achievementDiaries: { VARROCK: { easy: false, medium: false, hard: false, elite: false, ...tiers } } });
+
+test('the highest completed Varrock diary tier sets the daily battlestaves', () => {
+  assert.equal(varrock({ easy: true, medium: true }).battlestaves, 30);
+  assert.equal(varrock({ easy: true }).battlestaves, 15);
+  assert.equal(varrock({ easy: true, medium: true, hard: true, elite: true }).battlestaves, 120);
+  assert.equal(varrock({ easy: true, medium: true, hard: true }).battlestaves, 60);
+  assert.equal(varrock({}).battlestaves, 0);
+  assert.equal(varrock({ hard: 'yes' }).battlestaves, null);
+  assert.equal(export2({}).battlestaves, null);
+});
+
+test('the profit forecast counts tracked herb boxes and battlestaves once, claimed or not', () => {
+  const claimed = { herbBoxes: { unlocked: true, claimed: true, claimedCount: 15, max: 15 },
+    battlestaves: { unlocked: true, claimed: true }, sand: { unlocked: true, claimed: false } };
+  const data = export2({ dailies: claimed, achievementDiaries: { VARROCK: { easy: true, medium: true, hard: false, elite: false } } });
+  // Results come from another realm, so compare plain copies.
+  const rewards = (snapshot, tracked) => JSON.parse(JSON.stringify(status.profitDailies(snapshot, tracked)));
+  assert.deepEqual(rewards(data, ['sand', 'battlestaves', 'herbBoxes']),
+    [{ key: 'battlestaves', count: 30 }, { key: 'herbBoxes', count: 15 }]);
+  assert.deepEqual(rewards(data, []), []);
+  const locked = export2({ dailies: { ...claimed, battlestaves: { unlocked: false, claimed: false } } });
+  assert.deepEqual(rewards(locked, ['herbBoxes', 'battlestaves']), [{ key: 'herbBoxes', count: 15 }]);
+  assert.deepEqual(rewards(null, ['herbBoxes', 'battlestaves']),
+    [{ key: 'herbBoxes', count: null }, { key: 'battlestaves', count: null }]);
+  assert.deepEqual(rewards(export2({ dailies: claimed }), ['battlestaves']), [{ key: 'battlestaves', count: null }]);
+});

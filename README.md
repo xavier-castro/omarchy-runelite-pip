@@ -89,7 +89,11 @@ Open **Mouse** in the popup to switch profiles. To change a binding, select **Mo
 | Banking | Escape | Shift |
 | Off | Normal | Normal |
 
-Each press sends one key tap to the focused RuneLite game window. Shift and Ctrl are taps too. Off, other windows, and missing or invalid profile data leave both buttons unchanged. The service saves the selection and edits for all bars in `$XDG_STATE_HOME/omarchy-runelite-pip/mouse-profiles`. The state directory defaults to `~/.local/state`.
+Hold **Shift**, **Ctrl** or **Alt** on Mouse 4 or Mouse 5 to modify a click in RuneLite. For example, hold Mouse 4 in Skilling and left-click an item to Shift-click it. If both buttons hold the same modifier, release both to let it go. Other keys tap once per press. Off, other windows and invalid profile data leave the buttons unchanged.
+
+For RuneLite under XWayland, install `luajit`, `libx11` and `libxtst`. The binding starts a small helper for the duration of a hold so that mouse clicks carry the modifier. Switching profiles keeps the original key held until release. Leaving the game window releases the modifier immediately.
+
+The service saves the selection and edits for all bars in `$XDG_STATE_HOME/omarchy-runelite-pip/mouse-profiles`. The state directory defaults to `~/.local/state`.
 
 #### Connect Hyprland once
 
